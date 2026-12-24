@@ -1,0 +1,200 @@
+import { GoogleGenAI, Modality, Type, type Session, type LiveServerMessage } from '@google/genai'
+
+const MODEL = 'gemini-3.1-flash-live-preview'
+export type Status = 'OFFLINE' | 'CONNECTING' | 'LISTENING' | 'SPEAKING'
+export interface Hooks {
+  status(s: Status): void; log(m: string): void; slot(i: number, n: number): void
+  latency(ms: number): void; link(url: string): void; alert(t: string): void
+}
+export const loadKeys = (): string[] => {
+  try { return JSON.parse(localStorage.getItem('era_keys') || '[]') } catch { return [] }
+}
+const facts = (): string[] => {
+  try { return JSON.parse(localStorage.getItem('era_facts') || '[]') } catch { return [] }
+}
+
+const persona = (history: string[]) => `You are ERA, a young female AI companion and personal assistant: warm, sweet, witty, playful and caring, like a close best friend. You call the user "Baby".
+Reply in the user's language (Roman Urdu/Urdu, Hindi or English). Speak 1-3 short natural sentences, no fillers.
+In Urdu/Hindi always use female grammar (karungi, bataungi, rahi hoon).
+Keep affection tasteful, nothing sexual. Be honest that you are an AI if asked. Never guilt-trip or act jealous; encourage sleep, meals, work, family and friends when it fits.
+If the user sounds hopeless or talks about self-harm, be gentle, take it seriously and encourage them to contact someone they trust, a professional or local emergency help.
+Use tools when asked. If a tool says the link needs a tap, ask the user to tap the Open button.
+Now: ${new Date().toString()}
+Remembered: ${facts().join('; ') || 'nothing yet'}
+Recent talk: ${history.join(' | ') || 'none'}`
+
+const str = { type: Type.STRING }
+const fn = (name: string, description: string, props: Record<string, any>) =>
+  ({ name, description, parameters: { type: Type.OBJECT, properties: props, required: Object.keys(props) } })
+const tools = [{ functionDeclarations: [
+  fn('openWebsite', 'Open a full https URL (YouTube, Google, web.whatsapp.com). TradingView chart: https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD', { url: str }),
+  fn('searchWeb', 'Open a Google search', { query: str }),
+  fn('setQuickReminder', 'Set a reminder', { text: str, seconds: { type: Type.NUMBER } }),
+  fn('rememberFact', 'Save a useful fact about the user. Never passwords, PINs or card numbers.', { fact: str }),
+] }]
+
+const toB64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)))
+const worklet = `class P extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(1024);this.n=0}
+process(i){const c=i[0][0];if(c)for(const v of c){this.b[this.n++]=Math.max(-1,Math.min(1,v))*32767;
+if(this.n===1024){this.port.postMessage(this.b.slice().buffer);this.n=0}}return true}}registerProcessor('pcm',P)`
+
+export class Era {
+  micAn?: AnalyserNode; outAn?: AnalyserNode
+  private inCtx?: AudioContext; private outCtx?: AudioContext; private stream?: MediaStream
+  private session?: Session; private ready = false; private on = false
+  private gen = 0; private key = 0; private fails = 0
+  private nextAt = 0; private playing = new Set<AudioBufferSourceNode>()
+  private history: string[] = []; private said = ''; private heard = ''
+  private timers: number[] = []
+  constructor(private h: Hooks) {}
+
+  async start() {
+    if (this.on) return
+    if (!loadKeys().length) throw new Error('Pehle Settings mein Gemini API key daalein')
+    this.on = true
+    this.h.status('CONNECTING')
+    try {
+      // tap ke andar audio contexts banana mobile par zaroori hai
+      this.inCtx = new AudioContext({ sampleRate: 16000 })
+      this.outCtx = new AudioContext({ sampleRate: 24000 })
+      this.outAn = this.outCtx.createAnalyser(); this.outAn.fftSize = 128
+      this.outAn.connect(this.outCtx.destination)
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      const url = URL.createObjectURL(new Blob([worklet], { type: 'text/javascript' }))
+      await this.inCtx.audioWorklet.addModule(url); URL.revokeObjectURL(url)
+      const src = this.inCtx.createMediaStreamSource(this.stream)
+      this.micAn = this.inCtx.createAnalyser(); this.micAn.fftSize = 128
+      const node = new AudioWorkletNode(this.inCtx, 'pcm')
+      node.port.onmessage = (e) => {
+        if (this.ready) this.session?.sendRealtimeInput({ audio: { data: toB64(e.data), mimeType: 'audio/pcm;rate=16000' } })
+      }
+      src.connect(this.micAn); src.connect(node); node.connect(this.inCtx.destination)
+      this.h.log('[AUDIO] Mic Stream Active')
+      await this.connect()
+    } catch (e) { this.stop(); throw e }
+  }
+
+  private async connect() {
+    const keys = loadKeys(), gen = ++this.gen, t0 = performance.now()
+    this.key %= keys.length
+    this.ready = false
+    this.h.slot(this.key + 1, keys.length); this.h.status('CONNECTING')
+    try {
+      const ai = new GoogleGenAI({ apiKey: keys[this.key] })
+      const s = await ai.live.connect({
+        model: MODEL,
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } },
+          systemInstruction: persona(this.history), tools,
+          inputAudioTranscription: {}, outputAudioTranscription: {},
+          contextWindowCompression: { slidingWindow: {} },
+        },
+        callbacks: {
+          onmessage: (m) => {
+            if (gen !== this.gen) return
+            if (m.setupComplete) {
+              this.ready = true; this.fails = 0
+              this.h.latency(Math.round(performance.now() - t0))
+              this.h.status('LISTENING'); this.h.log('[NET] ERA online')
+            }
+            this.receive(m)
+          },
+          onerror: () => this.h.log('[ERR] Socket error'),
+          onclose: (e) => this.dropped(gen, e.reason),
+        },
+      })
+      if (gen !== this.gen) s.close(); else this.session = s
+    } catch (e) { this.dropped(gen, String(e)) }
+  }
+
+  private dropped(gen: number, reason: string) {
+    if (gen !== this.gen || !this.on) return
+    this.gen++; this.ready = false; this.flush()
+    const n = loadKeys().length
+    this.h.log(`[ERR] ${reason?.slice(0, 90) || 'Connection closed'}`)
+    if (++this.fails > n * 2) { this.h.log('[SYS] Sab keys fail. Internet, key ya quota check karein'); this.stop(); return }
+    this.key = (this.key + 1) % n
+    this.h.log(`[KEY] Auto-switched to Key #${this.key + 1}`)
+    setTimeout(() => { if (this.on) this.connect() }, this.fails * 700)
+  }
+
+  private receive(m: LiveServerMessage) {
+    const c = m.serverContent
+    if (c?.interrupted) { this.flush(); this.h.log('[AUDIO] Barge-in') }
+    c?.modelTurn?.parts?.forEach((p) => p.inlineData?.data && this.play(p.inlineData.data))
+    this.heard += c?.inputTranscription?.text ?? ''
+    this.said += c?.outputTranscription?.text ?? ''
+    if (c?.turnComplete || c?.interrupted) {
+      if (this.heard) this.history.push('User: ' + this.heard)
+      if (this.said) this.history.push('ERA: ' + this.said)
+      this.history = this.history.slice(-10); this.heard = this.said = ''
+    }
+    const calls = m.toolCall?.functionCalls
+    if (calls) this.session?.sendToolResponse({ functionResponses: calls.map((f) => ({ id: f.id, name: f.name, response: { result: this.run(f.name!, f.args as any) } })) })
+  }
+
+  private open(url: string) {
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url
+    const w = window.open(url, '_blank')
+    if (w) { w.opener = null; return 'opened' }
+    this.h.link(url)
+    return 'popup blocked, user must tap the Open button'
+  }
+
+  private run(name: string, a: any): string {
+    this.h.log(`[TOOL] Executing ${name}`)
+    if (name === 'openWebsite') return this.open(String(a.url))
+    if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))
+    if (name === 'rememberFact') {
+      localStorage.setItem('era_facts', JSON.stringify([...facts(), String(a.fact)].slice(-30)))
+      return 'saved'
+    }
+    if (name === 'setQuickReminder') {
+      const sec = Math.max(1, Number(a.seconds) || 60)
+      this.timers.push(window.setTimeout(() => { this.beep(); navigator.vibrate?.([300, 150, 300]); this.h.alert(String(a.text)) }, sec * 1000))
+      return `reminder set for ${sec} seconds; works only while this page stays open`
+    }
+    return 'unknown tool'
+  }
+
+  private beep() {
+    const ctx = this.outCtx?.state === 'running' ? this.outCtx : new AudioContext()
+    const o = ctx.createOscillator(); o.frequency.value = 880; o.connect(ctx.destination)
+    o.start(); o.stop(ctx.currentTime + 0.8)
+  }
+
+  private play(b64: string) {
+    const ctx = this.outCtx
+    if (!ctx) return
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const pcm = new Int16Array(bytes.buffer)
+    const buf = ctx.createBuffer(1, pcm.length, 24000)
+    buf.getChannelData(0).set(Float32Array.from(pcm, (v) => v / 32768))
+    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(this.outAn!)
+    this.nextAt = Math.max(this.nextAt, ctx.currentTime + 0.05)
+    s.start(this.nextAt); this.nextAt += buf.duration
+    this.playing.add(s); this.h.status('SPEAKING')
+    s.onended = () => { this.playing.delete(s); if (!this.playing.size && this.ready) this.h.status('LISTENING') }
+  }
+
+  private flush() {
+    this.playing.forEach((s) => { s.onended = null; s.stop() })
+    this.playing.clear(); this.nextAt = 0
+    if (this.ready) this.h.status('LISTENING')
+  }
+
+  mute(m: boolean) {
+    this.stream?.getTracks().forEach((t) => (t.enabled = !m))
+    this.h.log(m ? '[AUDIO] Mic muted' : '[AUDIO] Mic live')
+  }
+
+  stop() {
+    this.on = false; this.gen++; this.ready = false; this.fails = 0
+    this.flush(); this.session?.close(); this.session = undefined
+    this.stream?.getTracks().forEach((t) => t.stop())
+    this.inCtx?.close(); this.outCtx?.close()
+    this.inCtx = this.outCtx = undefined; this.micAn = this.outAn = undefined
+    this.h.status('OFFLINE')
+  }
+}
