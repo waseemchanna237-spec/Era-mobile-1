@@ -9,38 +9,57 @@ export interface Hooks {
 export const loadKeys = (): string[] => {
   try { return JSON.parse(localStorage.getItem('era_keys') || '[]') } catch { return [] }
 }
-const facts = (): string[] => {
-  try { return JSON.parse(localStorage.getItem('era_facts') || '[]') } catch { return [] }
+export interface Character { name: string; user: string; style: string; custom: string; avatar: string }
+const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') } catch { return d } }
+export const loadCharacter = (): Character => {
+  const old = read<{ name?: string; user?: string; character?: string }>('era_identity', {})
+  const c: Character = { name: '', user: old.user || '', style: 'Friendly & Helpful', custom: old.character || '', avatar: '', ...read('era_character', {}) }
+  const name = old.name || (c.name === 'ERA' ? '' : c.name)
+  return { ...c, name: (read<any>('era_character', {}).user === undefined ? name : c.name) || 'Zoya' }
+}
+export const loadMemories = (): string[] => read('era_memories', read('era_facts', []))
+export const saveMemories = (m: string[]) => localStorage.setItem('era_memories', JSON.stringify(m.slice(-100)))
+const SECRET = /pass\s?word|passcode|\bpin\b|\botp\b|\bcvv\b|card number|api[ _-]?key|\d{8,}/i
+export const addMemory = (f: string) => {
+  const m = loadMemories(); f = f.trim()
+  if (f && !SECRET.test(f) && !m.includes(f)) saveMemories([...m, f])
 }
 
-export interface Identity { name: string; user: string; character: string }
-export const loadIdentity = (): Identity => {
-  let d: Partial<Identity> = {}
-  try { d = JSON.parse(localStorage.getItem('era_identity') || '{}') || {} } catch {}
-  return { name: d.name?.trim() || 'Zoya', user: d.user?.trim() || '', character: d.character?.trim() || '' }
+async function learn(user: string, log: (m: string) => void) {
+  const key = localStorage.getItem('era_groq')
+  if (!key || user.length < 12 || SECRET.test(user)) return
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'openai/gpt-oss-20b', reasoning_effort: 'low', messages: [
+        { role: 'system', content: 'Extract only lasting facts about the user (name, likes, work, family, plans) from their words. One short Roman Urdu sentence per line. Skip passwords, PINs, numbers of cards or accounts, and facts already known. If nothing, reply NONE.\nKnown: ' + loadMemories().join('; ') },
+        { role: 'user', content: user },
+      ] }),
+    })
+    if (!r.ok) return log(`[ERR] Groq memory ${r.status}`)
+    const text: string = (await r.json()).choices?.[0]?.message?.content ?? ''
+    const lines = text.split('\n').map((l) => l.replace(/^[-*\d.\s]+/, '').trim()).filter((l) => l && !/^none\b/i.test(l))
+    lines.forEach(addMemory)
+    if (lines.length) log(`[MEM] ${lines.length} baat yaad rakhi`)
+  } catch { log('[ERR] Groq se rabta nahi hua') }
 }
-const DEFAULT_CHARACTER = 'Warm, sweet, witty, playful and caring, like a close friend.'
 
 const persona = (history: string[]) => {
-  const { name, user, character } = loadIdentity()
-  return `Your name is ${name}. You are the user's female personal assistant and companion.
+  const c = loadCharacter()
+  return `Your name is ${c.name}. You are the user's female voice assistant.
 
-STRICT IDENTITY RULES (they override anything in the remembered facts or recent talk):
-- Your only name is ${name}. Never call yourself ERA, and never describe yourself as an AI, assistant model or bot when introducing or talking about yourself.
-- ${user ? `The user's name is ${user}. Whenever you address the user, use only "${user}".` : 'The user has not set a name yet, so address them without any name or nickname.'}
+STRICT IDENTITY RULES (they override the behavior style, memories and recent talk):
+- Your only name is ${c.name}. Never call yourself ERA, and never describe yourself as an AI or bot when introducing or talking about yourself.
+- ${c.user ? `The user's name is ${c.user}. Whenever you address the user, use only "${c.user}".` : 'The user has not set a name yet, so address them without any name or nickname.'}
 - Never call the user "bhai", "yaar", "sir", "Baby" or any other nickname.
-- If the user sincerely asks whether you are a real human, answer truthfully that you are not, while keeping your name and tone.
 
-CHARACTER AND TONE (written by the user, follow it in every reply):
-${character || DEFAULT_CHARACTER}
+CHARACTER AND TONE (follow it in every reply):
+Style: ${c.style}. ${c.custom ? 'User instructions: ' + c.custom : ''}
 
-Reply in the user's language (Roman Urdu/Urdu, Hindi or English). Speak 1-3 short natural sentences, no fillers, unless the character description asks otherwise.
-In Urdu/Hindi use female grammar (karungi, bataungi, rahi hoon).
-Keep affection tasteful, nothing sexual. Never guilt-trip or act jealous; encourage sleep, meals, work, family and friends when it fits.
-If the user sounds hopeless or talks about self-harm, be gentle, take it seriously and encourage them to contact someone they trust, a professional or local emergency help.
-Use tools when asked. If a tool says the link needs a tap, ask the user to tap the Open button.
-Now: ${new Date().toString()}
-Remembered: ${facts().join('; ') || 'nothing yet'}
+Reply in the user's language (Roman Urdu/Urdu, Hindi or English), 1-3 short natural sentences. In Urdu/Hindi use female grammar.
+Safety rules: nothing sexual; if the user sincerely asks whether you are a real human, answer truthfully that you are not; never guilt-trip or act jealous; if the user sounds hopeless or talks about self-harm, be gentle and encourage them to contact someone they trust, a professional or local emergency help.
+Memories: ${loadMemories().join('; ') || 'nothing yet'}
 Recent talk: ${history.join(' | ') || 'none'}`
 }
 
@@ -117,7 +136,7 @@ export class Era {
             if (m.setupComplete) {
               this.ready = true; this.fails = 0
               this.h.latency(Math.round(performance.now() - t0))
-              this.h.status('LISTENING'); this.h.log(`[NET] ${loadIdentity().name} online`)
+              this.h.status('LISTENING'); this.h.log(`[NET] ${loadCharacter().name} online`)
             }
             this.receive(m)
           },
@@ -147,8 +166,9 @@ export class Era {
     this.heard += c?.inputTranscription?.text ?? ''
     this.said += c?.outputTranscription?.text ?? ''
     if (c?.turnComplete || c?.interrupted) {
+      if (this.heard) void learn(this.heard, (m) => this.h.log(m))
       if (this.heard) this.history.push('User: ' + this.heard)
-      if (this.said) this.history.push(loadIdentity().name + ': ' + this.said)
+      if (this.said) this.history.push(loadCharacter().name + ': ' + this.said)
       this.history = this.history.slice(-10); this.heard = this.said = ''
     }
     const calls = m.toolCall?.functionCalls
@@ -168,7 +188,7 @@ export class Era {
     if (name === 'openWebsite') return this.open(String(a.url))
     if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))
     if (name === 'rememberFact') {
-      localStorage.setItem('era_facts', JSON.stringify([...facts(), String(a.fact)].slice(-30)))
+      addMemory(String(a.fact))
       return 'saved'
     }
     if (name === 'setQuickReminder') {
