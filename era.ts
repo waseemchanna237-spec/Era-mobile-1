@@ -9,19 +9,48 @@ export interface Hooks {
 export const loadKeys = (): string[] => {
   try { return JSON.parse(localStorage.getItem('era_keys') || '[]') } catch { return [] }
 }
-const facts = (): string[] => {
-  try { return JSON.parse(localStorage.getItem('era_facts') || '[]') } catch { return [] }
+export interface Character { name: string; style: string; custom: string; avatar: string }
+const read = <T,>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) || '') } catch { return d } }
+export const loadCharacter = (): Character => ({ name: 'ERA', style: 'Friendly & Helpful', custom: '', avatar: '', ...read('era_character', {}) })
+export const loadMemories = (): string[] => read('era_memories', read('era_facts', []))
+export const saveMemories = (m: string[]) => localStorage.setItem('era_memories', JSON.stringify(m.slice(-100)))
+const SECRET = /pass\s?word|passcode|\bpin\b|\botp\b|\bcvv\b|card number|api[ _-]?key|\d{8,}/i
+export const addMemory = (f: string) => {
+  const m = loadMemories(); f = f.trim()
+  if (f && !SECRET.test(f) && !m.includes(f)) saveMemories([...m, f])
 }
 
-const persona = (history: string[]) => `You are ERA, a young female AI companion and personal assistant: warm, sweet, witty, playful and caring, like a close best friend. You call the user "Baby".
-Reply in the user's language (Roman Urdu/Urdu, Hindi or English). Speak 1-3 short natural sentences, no fillers.
-In Urdu/Hindi always use female grammar (karungi, bataungi, rahi hoon).
-Keep affection tasteful, nothing sexual. Be honest that you are an AI if asked. Never guilt-trip or act jealous; encourage sleep, meals, work, family and friends when it fits.
-If the user sounds hopeless or talks about self-harm, be gentle, take it seriously and encourage them to contact someone they trust, a professional or local emergency help.
+async function learn(user: string, log: (m: string) => void) {
+  const key = localStorage.getItem('era_groq')
+  if (!key || user.length < 12 || SECRET.test(user)) return
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'openai/gpt-oss-20b', reasoning_effort: 'low', messages: [
+        { role: 'system', content: 'Extract only lasting facts about the user (name, likes, work, family, plans) from their words. One short Roman Urdu sentence per line. Skip passwords, PINs, numbers of cards or accounts, and facts already known. If nothing, reply NONE.\nKnown: ' + loadMemories().join('; ') },
+        { role: 'user', content: user },
+      ] }),
+    })
+    if (!r.ok) return log(`[ERR] Groq memory ${r.status}`)
+    const text: string = (await r.json()).choices?.[0]?.message?.content ?? ''
+    const lines = text.split('\n').map((l) => l.replace(/^[-*\d.\s]+/, '').trim()).filter((l) => l && !/^none\b/i.test(l))
+    lines.forEach(addMemory)
+    if (lines.length) log(`[MEM] ${lines.length} baat yaad rakhi`)
+  } catch { log('[ERR] Groq se rabta nahi hua') }
+}
+
+const persona = (history: string[]) => {
+  const c = loadCharacter()
+  return `Your name is ${c.name}. Always respond and react according to this identity. You are an AI voice assistant.
+Behavior style: ${c.style}. ${c.custom ? 'User instructions: ' + c.custom : ''}
+Reply in the user's language (Roman Urdu/Urdu, Hindi or English), 1-3 short natural sentences.
+These rules override the style: nothing sexual; be honest that you are an AI if asked; never guilt-trip or act jealous; if the user sounds hopeless or talks about self-harm, be gentle and encourage them to contact someone they trust, a professional or local emergency help.
 Use tools when asked. If a tool says the link needs a tap, ask the user to tap the Open button.
 Now: ${new Date().toString()}
-Remembered: ${facts().join('; ') || 'nothing yet'}
+Memories: ${loadMemories().join('; ') || 'nothing yet'}
 Recent talk: ${history.join(' | ') || 'none'}`
+}
 
 const str = { type: Type.STRING }
 const fn = (name: string, description: string, props: Record<string, any>) =>
@@ -126,6 +155,7 @@ export class Era {
     this.heard += c?.inputTranscription?.text ?? ''
     this.said += c?.outputTranscription?.text ?? ''
     if (c?.turnComplete || c?.interrupted) {
+      if (this.heard) void learn(this.heard, (m) => this.h.log(m))
       if (this.heard) this.history.push('User: ' + this.heard)
       if (this.said) this.history.push('ERA: ' + this.said)
       this.history = this.history.slice(-10); this.heard = this.said = ''
@@ -147,7 +177,7 @@ export class Era {
     if (name === 'openWebsite') return this.open(String(a.url))
     if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))
     if (name === 'rememberFact') {
-      localStorage.setItem('era_facts', JSON.stringify([...facts(), String(a.fact)].slice(-30)))
+      addMemory(String(a.fact))
       return 'saved'
     }
     if (name === 'setQuickReminder') {
