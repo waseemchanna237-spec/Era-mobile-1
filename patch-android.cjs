@@ -1,0 +1,42 @@
+// "npx cap sync" ke baad khud chalta hai: native files android folder mein rakhta hai
+const fs = require('fs')
+const path = require('path')
+const at = (...p) => path.join(__dirname, ...p)
+const main = at('android', 'app', 'src', 'main')
+const manifest = path.join(main, 'AndroidManifest.xml')
+if (!fs.existsSync(manifest)) process.exit(0)
+
+const put = (file, ...dir) => {
+  fs.mkdirSync(path.join(main, ...dir), { recursive: true })
+  fs.copyFileSync(at(file), path.join(main, ...dir, file))
+}
+for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibilityService.java']) put(f, 'java', 'com', 'era', 'assistant')
+put('accessibility_service_config.xml', 'res', 'xml')
+
+let xml = fs.readFileSync(manifest, 'utf8')
+if (!xml.includes('EraAccessibilityService')) {
+  xml = xml.replace('</application>', `    <service
+            android:name=".EraAccessibilityService"
+            android:label="ERA Control"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+    </application>`)
+  // installed apps ki list dekhne ke liye (QUERY_ALL_PACKAGES ki zaroorat nahi)
+  xml = xml.replace('</manifest>', `    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+</manifest>`)
+  fs.writeFileSync(manifest, xml)
+}
+if (!fs.readFileSync(manifest, 'utf8').includes('EraAccessibilityService')) throw new Error('ERA: manifest patch failed')
+console.log('ERA native files added')

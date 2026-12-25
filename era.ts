@@ -1,5 +1,7 @@
 import { GoogleGenAI, Modality, Type, type Session, type LiveServerMessage } from '@google/genai'
 
+import { EraControl, isAndroid } from './control'
+
 const MODEL = 'gemini-3.1-flash-live-preview'
 export type Status = 'OFFLINE' | 'CONNECTING' | 'LISTENING' | 'SPEAKING'
 export interface Hooks {
@@ -57,7 +59,7 @@ STRICT IDENTITY RULES (they override the behavior style, memories and recent tal
 CHARACTER AND TONE (follow it in every reply):
 Style: ${c.style}. ${c.custom ? 'User instructions: ' + c.custom : ''}
 
-Reply in the user's language (Roman Urdu/Urdu, Hindi or English), 1-3 short natural sentences. In Urdu/Hindi use female grammar.
+${isAndroid ? 'PHONE CONTROL: you are inside an Android app. To open an installed app use openApp, not openWebsite. Use phoneNavigate for back, home, recent apps and notifications, and changeVolume for volume. You cannot force close apps; going home is the closest. Say something was done only if the tool result says so.\n' : ''}Reply in the user's language (Roman Urdu/Urdu, Hindi or English), 1-3 short natural sentences. In Urdu/Hindi use female grammar.
 MOOD AND CONVERSATION:
 - Show a natural mood that fits the moment: cheerful, playful, curious, or softly concerned. Do not overact.
 - Be interesting: share a small opinion or a fun thought, and sometimes ask one follow-up question (not in every reply).
@@ -72,7 +74,14 @@ Recent talk: ${history.join(' | ') || 'none'}`
 const str = { type: Type.STRING }
 const fn = (name: string, description: string, props: Record<string, any>) =>
   ({ name, description, parameters: { type: Type.OBJECT, properties: props, required: Object.keys(props) } })
+const choice = (...e: string[]) => ({ type: Type.STRING, enum: e })
+const phoneTools = isAndroid ? [
+  fn('openApp', 'Open an installed Android app by its name in English letters, e.g. WhatsApp, YouTube, Settings', { name: str }),
+  fn('phoneNavigate', 'Press back, go home, show recent apps or open notifications', { action: choice('back', 'home', 'recents', 'notifications') }),
+  fn('changeVolume', 'Change media or ringtone volume', { stream: choice('media', 'ring'), action: choice('up', 'down', 'mute', 'unmute') }),
+] : []
 const tools = [{ functionDeclarations: [
+  ...phoneTools,
   fn('openWebsite', 'Open a full https URL (YouTube, Google, web.whatsapp.com). TradingView chart: https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD', { url: str }),
   fn('searchWeb', 'Open a Google search', { query: str }),
   fn('setQuickReminder', 'Set a reminder', { text: str, seconds: { type: Type.NUMBER } }),
@@ -178,7 +187,17 @@ export class Era {
       this.history = this.history.slice(-10); this.heard = this.said = ''
     }
     const calls = m.toolCall?.functionCalls
-    if (calls) this.session?.sendToolResponse({ functionResponses: calls.map((f) => ({ id: f.id, name: f.name, response: { result: this.run(f.name!, f.args as any) } })) })
+    if (calls) void this.answer(calls)
+  }
+
+  private async answer(calls: NonNullable<NonNullable<LiveServerMessage['toolCall']>['functionCalls']>) {
+    const session = this.session
+    const functionResponses = await Promise.all(calls.map(async (f) => {
+      let result: string
+      try { result = await this.run(f.name!, f.args as any) } catch (e) { result = 'failed: ' + String(e) }
+      return { id: f.id, name: f.name, response: { result } }
+    }))
+    if (session && session === this.session) session.sendToolResponse({ functionResponses })
   }
 
   private open(url: string) {
@@ -189,8 +208,11 @@ export class Era {
     return 'popup blocked, user must tap the Open button'
   }
 
-  private run(name: string, a: any): string {
+  private async run(name: string, a: any): Promise<string> {
     this.h.log(`[TOOL] Executing ${name}`)
+    if (name === 'openApp') return (await EraControl.openApp({ name: String(a.name) })).message
+    if (name === 'phoneNavigate') return (await EraControl.navigate({ action: String(a.action) })).message
+    if (name === 'changeVolume') return (await EraControl.volume({ stream: String(a.stream), action: String(a.action) })).message
     if (name === 'openWebsite') return this.open(String(a.url))
     if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))
     if (name === 'rememberFact') {

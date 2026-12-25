@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, type Status } from './era'
 import avatar from './avatar.jpg'
+import { EraControl, isAndroid } from './control'
 import { Capacitor } from '@capacitor/core'
 
 const DOCK = [['TradingView', 'https://www.tradingview.com/chart/'], ['YouTube', 'https://youtube.com'], ['Google', 'https://google.com'], ['WhatsApp', 'https://web.whatsapp.com']]
@@ -26,6 +27,7 @@ export default function App() {
   const [note, setNote] = useState('')
   const [menu, setMenu] = useState(false)
   const [keys, setKeys] = useState(() => [0, 1, 2, 3].map((i) => loadKeys()[i] || ''))
+  const [access, setAccess] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const term = useRef<HTMLDivElement>(null)
   const log = (m: string) => setLogs((l) => [...l.slice(-60), m])
@@ -40,6 +42,15 @@ export default function App() {
     })
     return () => { clearInterval(t); era.stop() }
   }, [era])
+
+  useEffect(() => {
+    if (!isAndroid) return
+    // settings se wapas aane par status taza ho jaye
+    const check = () => { EraControl.status().then((s) => setAccess(s.accessibility)).catch(() => setAccess(false)) }
+    check()
+    const t = setInterval(check, 2000)
+    return () => clearInterval(t)
+  }, [])
 
   useEffect(() => { term.current?.scrollTo(0, term.current.scrollHeight) }, [logs])
 
@@ -110,7 +121,7 @@ export default function App() {
   const rows = [
     ['Awaaz', live ? 'chal rahi hai' : 'band hai', live ? '#2de39a' : '#ff5c6c'],
     ['Yaaddasht', `${memories.length} baatein`, '#e8f1ff'],
-    ['Mobile-control', 'tayyar', '#2de39a'],
+    ['Mobile-control', access ? 'tayyar' : 'ijazat do', access ? '#2de39a' : '#f5c542'],
     ['Screen dekhna', 'nahi hai', '#f5c542'],
     ['Password lock', pin ? 'laga hua' : 'nahi laga', '#f5c542'],
   ]
@@ -204,6 +215,14 @@ export default function App() {
         <input type="password" value={groq} placeholder="Groq key (yaaddasht)" autoComplete="off" onChange={(e) => setGroq(e.target.value)} className={field} />
         <input type="password" inputMode="numeric" value={pin} placeholder="Lock PIN (khali = lock band)" autoComplete="new-password" onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} className={field} />
         <button onClick={save} className={main}>Save</button>
+        {isAndroid && <div className="panel flex flex-col gap-2 p-3 text-xs">
+          <h3 className="text-sm font-semibold">Permissions &amp; Setup</h3>
+          <p>Accessibility: <b style={{ color: access ? '#2de39a' : '#f5c542' }}>{access ? 'on' : 'off'}</b></p>
+          <p className="text-[#7f93ad]">Back, Home, Recents aur Notifications ke liye. Downloaded apps mein "ERA Control" on karein.</p>
+          <button onClick={() => EraControl.openAccessibilitySettings()} className={main}>Accessibility kholein</button>
+          <p className="text-[#7f93ad]">Agar "Restricted setting" aaye: App settings kholein, ⋮ menu se "Allow restricted settings" dabayein.</p>
+          <button onClick={() => EraControl.openAppSettings()} className="panel p-2">App settings</button>
+        </div>}
       </>)}
 
       {modal === 'character' && sheet('Character', () => setModal(''), <>
