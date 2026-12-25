@@ -25,10 +25,6 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>#' $M
           grep uses-permission $M
-      - name: Fixed signing key
-        run: |
-          mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore
       - name: Sign with repo key
         run: |
           cat >> android/app/build.gradle <<'EOF2'
@@ -43,12 +39,30 @@ jobs:
               }
           }
           EOF2
+      - name: Set version and check package ID
+        run: |
+          G=android/app/build.gradle
+          CODE=$((1000 + GITHUB_RUN_NUMBER))
+          sed -i -E "s/versionCode [0-9]+/versionCode $CODE/" $G
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"1.0.$CODE\"/" $G
+          grep -q "versionCode $CODE" $G
+          grep -q "versionName \"1.0.$CODE\"" $G
+          grep -q 'applicationId "com.era.assistant"' $G
       - name: Build
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+      - name: Check signing certificate
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          WANT=$(keytool -list -v -keystore debug.keystore -storepass android | grep 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          GOT=$($APKSIGNER verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | head -1 | awk '{print $NF}')
+          echo "keystore=$WANT"
+          echo "apk=$GOT"
+          test "$WANT" = "$GOT"
       - uses: actions/upload-artifact@v4
         with:
           name: ERA-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
