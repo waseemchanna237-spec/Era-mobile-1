@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, type Status } from './era'
 import avatar from './avatar.jpg'
+import { Capacitor } from '@capacitor/core'
 
 const DOCK = [['TradingView', 'https://www.tradingview.com/chart/'], ['YouTube', 'https://youtube.com'], ['Google', 'https://google.com'], ['WhatsApp', 'https://web.whatsapp.com']]
 
@@ -141,7 +142,7 @@ export default function App() {
   ] as const
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-2.5 p-2">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-2.5 p-2" style={Capacitor.isNativePlatform() ? { paddingTop: 'max(env(safe-area-inset-top), 2.25rem)', paddingBottom: 'max(env(safe-area-inset-bottom), 3.25rem)' } : undefined}>
       <header className="flex items-center justify-between gap-1 text-[9px]">
         <div className="flex min-w-0 items-center gap-2">
           <button aria-label="Menu" onClick={() => setMenu(!menu)}>{icon('M3 6h18M3 12h18M3 18h18', 'h-6 w-6')}</button>
@@ -178,11 +179,11 @@ export default function App() {
         </section>
 
         <section className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="neon relative min-h-52 flex-1 overflow-hidden">
+          <div className="neon relative aspect-[480/596] w-full shrink-0 overflow-hidden">
             <img src={ch.avatar || avatar} alt={ch.name} className="absolute inset-0 h-full w-full object-cover" />
           </div>
           {buttons.map(([n, d, f]) =>
-            <button key={n} onClick={f} className="neon flex items-center gap-4 px-5 py-2.5 text-lg font-semibold">{icon(d, 'h-7 w-7')}{n}</button>)}
+            <button key={n} onClick={f} className="neon flex flex-1 items-center gap-4 px-5 py-2.5 text-lg font-semibold">{icon(d, 'h-7 w-7')}{n}</button>)}
         </section>
       </div>
 
