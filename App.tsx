@@ -28,6 +28,9 @@ export default function App() {
   const [menu, setMenu] = useState(false)
   const [keys, setKeys] = useState(() => [0, 1, 2, 3].map((i) => loadKeys()[i] || ''))
   const [access, setAccess] = useState(false)
+  const [perm, setPerm] = useState({ overlay: false, mic: false, notifications: false })
+  const [pic, setPic] = useState('')
+  const onBubble = useRef<(a: string) => void>(() => {})
   const canvas = useRef<HTMLCanvasElement>(null)
   const term = useRef<HTMLDivElement>(null)
   const log = (m: string) => setLogs((l) => [...l.slice(-60), m])
@@ -46,7 +49,7 @@ export default function App() {
   useEffect(() => {
     if (!isAndroid) return
     // settings se wapas aane par status taza ho jaye
-    const check = () => { EraControl.status().then((s) => setAccess(s.accessibility)).catch(() => setAccess(false)) }
+    const check = () => { EraControl.status().then((s) => { setAccess(s.accessibility); setPerm(s) }).catch(() => setAccess(false)) }
     check()
     const t = setInterval(check, 2000)
     return () => clearInterval(t)
@@ -96,6 +99,30 @@ export default function App() {
     if (!live) return toggle()
     era.mute(!muted); setMuted(!muted)
   }
+  onBubble.current = (action) => {
+    if (action === 'tap') mic()
+    else { era.stop(); setMuted(false) }
+  }
+  useEffect(() => {
+    if (!isAndroid) return
+    const sub = EraControl.addListener('bubble', (e) => onBubble.current(e.action))
+    return () => { sub.then((s) => s.remove()) }
+  }, [])
+  // bubble ke liye chhoti tasveer
+  useEffect(() => {
+    const img = new Image()
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = 192; c.height = 192 * img.height / img.width
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+      setPic(c.toDataURL('image/jpeg', 0.85))
+    }
+    img.src = ch.avatar || avatar
+  }, [ch.avatar])
+  useEffect(() => {
+    if (!isAndroid) return
+    if (status === 'OFFLINE') EraControl.bubble({ on: false }).catch(() => {})
+    else if (era.micAn) EraControl.bubble({ on: true, muted, image: pic }).catch((e) => log('[ERR] Bubble: ' + e.message))
+  }, [status, muted, pic, perm.overlay])
   const saveCharacter = () => {
     const c = { ...draft, name: draft.name.trim() || 'Zoya', user: draft.user.trim() }
     try { localStorage.setItem('era_character', JSON.stringify(c)) } catch { return log('[ERR] Image bohat bari hai') }
@@ -217,6 +244,8 @@ export default function App() {
         <button onClick={save} className={main}>Save</button>
         {isAndroid && <div className="panel flex flex-col gap-2 p-3 text-xs">
           <h3 className="text-sm font-semibold">Permissions &amp; Setup</h3>
+          {([['Microphone', perm.mic, () => EraControl.requestBasic()], ['Notifications', perm.notifications, () => EraControl.requestBasic()], ['Floating bubble (overlay)', perm.overlay, () => EraControl.openOverlaySettings()]] as const).map(([n, ok, ask]) =>
+            <button key={n} onClick={ask} className="panel flex justify-between p-2"><span>{n}</span><b style={{ color: ok ? '#2de39a' : '#f5c542' }}>{ok ? 'on' : 'ijazat dein'}</b></button>)}
           <p>Accessibility: <b style={{ color: access ? '#2de39a' : '#f5c542' }}>{access ? 'on' : 'off'}</b></p>
           <p className="text-[#7f93ad]">Back, Home, Recents aur Notifications ke liye. Downloaded apps mein "ERA Control" on karein.</p>
           <button onClick={() => EraControl.openAccessibilitySettings()} className={main}>Accessibility kholein</button>

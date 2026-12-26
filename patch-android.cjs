@@ -10,11 +10,11 @@ const put = (file, ...dir) => {
   fs.mkdirSync(path.join(main, ...dir), { recursive: true })
   fs.copyFileSync(at(file), path.join(main, ...dir, file))
 }
-for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibilityService.java']) put(f, 'java', 'com', 'era', 'assistant')
+for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibilityService.java', 'EraVoiceService.java']) put(f, 'java', 'com', 'era', 'assistant')
 put('accessibility_service_config.xml', 'res', 'xml')
 
 let xml = fs.readFileSync(manifest, 'utf8')
-for (const p of ['SEND_SMS', 'READ_CONTACTS', 'ACCESS_NETWORK_STATE']) {
+for (const p of ['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'POST_NOTIFICATIONS', 'WAKE_LOCK', 'SEND_SMS', 'READ_CONTACTS', 'ACCESS_NETWORK_STATE']) {
   if (!xml.includes(`permission.${p}"`)) xml = xml.replace('</manifest>', `    <uses-permission android:name="android.permission.${p}" />\n</manifest>`)
 }
 if (!xml.includes('EraAccessibilityService')) {
@@ -39,6 +39,10 @@ if (!xml.includes('EraAccessibilityService')) {
         </intent>
     </queries>
 </manifest>`)
+}
+if (!xml.includes('EraVoiceService')) {
+  xml = xml.replace('</application>', `    <service android:name=".EraVoiceService" android:exported="false" android:foregroundServiceType="microphone" />
+    </application>`)
 }
 fs.writeFileSync(manifest, xml)
 if (!fs.readFileSync(manifest, 'utf8').includes('EraAccessibilityService')) throw new Error('ERA: manifest patch failed')

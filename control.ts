@@ -2,7 +2,11 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 
 export interface Result { ok: boolean; message: string }
 export interface EraControlPlugin {
-  status(): Promise<{ accessibility: boolean }>
+  status(): Promise<{ accessibility: boolean; overlay: boolean; mic: boolean; notifications: boolean }>
+  requestBasic(): Promise<void>
+  openOverlaySettings(): Promise<void>
+  bubble(o: { on: boolean; muted?: boolean; image?: string }): Promise<void>
+  addListener(event: 'bubble', cb: (e: { action: 'tap' | 'stop' }) => void): Promise<{ remove(): void }>
   openAccessibilitySettings(): Promise<void>
   openAppSettings(): Promise<void>
   openApp(o: { name: string }): Promise<Result>

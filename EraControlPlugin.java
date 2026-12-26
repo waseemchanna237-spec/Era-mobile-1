@@ -24,6 +24,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "EraControl", permissions = {
+    @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
+    @Permission(alias = "notify", strings = { "android.permission.POST_NOTIFICATIONS" }),
     @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
     @Permission(alias = "contacts", strings = { Manifest.permission.READ_CONTACTS })
 })
@@ -40,6 +42,9 @@ public class EraControlPlugin extends Plugin {
     public void status(PluginCall call) {
         JSObject r = new JSObject();
         r.put("accessibility", EraAccessibilityService.instance != null);
+        r.put("overlay", Settings.canDrawOverlays(getContext()));
+        r.put("mic", getPermissionState("mic") == PermissionState.GRANTED);
+        r.put("notifications", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
         call.resolve(r);
     }
 
@@ -58,6 +63,71 @@ public class EraControlPlugin extends Plugin {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getContext().startActivity(i);
         call.resolve();
+    }
+
+    @Override
+    public void load() {
+        EraVoiceService.listener = action -> notifyListeners("bubble", new JSObject().put("action", action));
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        getContext().stopService(new Intent(getContext(), EraVoiceService.class));
+    }
+
+    @PluginMethod
+    public void requestBasic(PluginCall call) {
+        String[] aliases = Build.VERSION.SDK_INT >= 33 ? new String[] { "mic", "notify" } : new String[] { "mic" };
+        requestPermissionForAliases(aliases, call, "basicResult");
+    }
+
+    @PermissionCallback
+    private void basicResult(PluginCall call) {
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openOverlaySettings(PluginCall call) {
+        getContext().startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getContext().getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void bubble(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            if (!call.getBoolean("on", false)) {
+                getContext().stopService(new Intent(getContext(), EraVoiceService.class));
+                call.resolve();
+                return;
+            }
+            EraVoiceService.muted = call.getBoolean("muted", false);
+            String image = call.getString("image", "");
+            if (!image.isEmpty()) {
+                byte[] bytes = android.util.Base64.decode(image.substring(image.indexOf(',') + 1), android.util.Base64.DEFAULT);
+                EraVoiceService.picture = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            }
+            try {
+                if (EraVoiceService.instance != null) EraVoiceService.instance.draw();
+                else {
+                    if (Build.VERSION.SDK_INT >= 26) getBridge().getWebView()
+                            .setRendererPriorityPolicy(android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                    androidx.core.content.ContextCompat.startForegroundService(getContext(),
+                            new Intent(getContext(), EraVoiceService.class));
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    // Background se dialog dikhane ke liye ERA ko saamne lata hai
+    private void front() {
+        if (!Settings.canDrawOverlays(getContext())) return;
+        getContext().startActivity(getContext().getPackageManager()
+                .getLaunchIntentForPackage(getContext().getPackageName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
 
     private static String clean(String s) {
@@ -173,6 +243,7 @@ public class EraControlPlugin extends Plugin {
 
     // Naam se number; ek se zyada milen to user chunta hai
     private void findNumber(PluginCall call) {
+        front();
         String to = call.getString("to", "").trim();
         if (!isName(to)) {
             deliver(call, to, to, false);
