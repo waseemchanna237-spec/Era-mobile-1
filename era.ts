@@ -80,7 +80,7 @@ const phoneTools = isAndroid ? [
   fn('phoneNavigate', 'Press back, go home, show recent apps or open notifications', { action: choice('back', 'home', 'recents', 'notifications') }),
   fn('sendSms', 'Send an SMS. "to" is a contact name or a number. Pass the name exactly as the user said it, keeping words like Bhai; they are part of the saved name. The app looks up the contact and asks the user to confirm.', { to: str, message: str }),
   fn('sendWhatsApp', 'Send a WhatsApp message to a contact name or number. Pass the name exactly as said, keeping words like Bhai.', { to: str, message: str, app: choice('whatsapp', 'business') }),
-  fn('readSms', 'Read the latest 5 received SMS with sender and number. Use when the user asks to read messages, and before replying to one; then call sendSms with that number.', {}),
+  fn('readSms', 'Read SMS. For what a particular person said, pass their contact name or number as name: returns the recent chat with them, newest first. Pass an empty name for the latest 5 received SMS. To reply, call sendSms with the number shown.', { name: str }),
   fn('findContact', 'Search phone contacts by part of a name and return names with numbers', { name: str }),
   fn('setMobileData', 'Turn mobile data on or off', { state: choice('on', 'off') }),
   fn('changeVolume', 'Change media or ringtone volume', { stream: choice('media', 'ring'), action: choice('up', 'down', 'mute', 'unmute') }),
@@ -220,7 +220,7 @@ export class Era {
     if (name === 'phoneNavigate') return (await EraControl.navigate({ action: String(a.action) })).message
     if (name === 'sendSms') return (await EraControl.sendSms({ to: String(a.to), message: String(a.message) })).message
     if (name === 'sendWhatsApp') return (await EraControl.whatsapp({ to: String(a.to), message: String(a.message), app: String(a.app) })).message
-    if (name === 'readSms') return (await EraControl.readSms()).message
+    if (name === 'readSms') return (await EraControl.readSms({ name: String(a.name ?? '') })).message
     if (name === 'findContact') return (await EraControl.findContact({ name: String(a.name) })).message
     if (name === 'setMobileData') return (await EraControl.mobileData({ state: String(a.state) })).message
     if (name === 'changeVolume') return (await EraControl.volume({ stream: String(a.stream), action: String(a.action) })).message

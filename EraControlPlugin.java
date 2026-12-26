@@ -240,17 +240,23 @@ public class EraControlPlugin extends Plugin {
         boolean sms = "readSms".equals(call.getMethodName());
         StringBuilder out = new StringBuilder();
         String wanted = clean(call.getString("name", ""));
-        Uri uri = sms ? Uri.parse("content://sms/inbox")
+        boolean chat = sms && !wanted.isEmpty();
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        Uri uri = sms ? Uri.parse(chat ? "content://sms" : "content://sms/inbox")
                 : android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI;
-        String[] cols = sms ? new String[] { "address", "body" } : new String[] { "display_name", "data1" };
+        String[] cols = sms ? new String[] { "address", "body", "type" } : new String[] { "display_name", "data1" };
         int count = 0;
         try (android.database.Cursor c = getContext().getContentResolver().query(
                 uri, cols, null, null, sms ? "date DESC" : "display_name")) {
-            while (c != null && count < (sms ? 5 : 10) && c.moveToNext()) {
+            while (c != null && count < (chat ? 15 : sms ? 5 : 10) && c.moveToNext()) {
                 String a = String.valueOf(c.getString(0)), b = String.valueOf(c.getString(1));
                 if (sms) {
-                    String who = contactName(a);
-                    out.append(who).append(" (").append(a).append("): ").append(b).append("\n");
+                    String who = names.computeIfAbsent(a, this::contactName);
+                    // contact ka naam ya number match kare
+                    if (chat && !clean(who).contains(wanted) && !(wanted.matches("\\d{7,}")
+                            && clean(a).endsWith(wanted.substring(wanted.length() - 7)))) continue;
+                    String side = c.getInt(2) == 2 ? "User sent to " : "Received from ";
+                    out.append(side).append(who).append(" (").append(a).append("): ").append(b).append("\n");
                 } else {
                     if (!clean(a).contains(wanted)) continue;
                     out.append(a).append(": ").append(b).append("\n");
