@@ -7,6 +7,9 @@ export interface EraControlPlugin {
   openAppSettings(): Promise<void>
   openApp(o: { name: string }): Promise<Result>
   navigate(o: { action: string }): Promise<Result>
+  sendSms(o: { to: string; message: string }): Promise<Result>
+  whatsapp(o: { to: string; message: string; app: string }): Promise<Result>
+  mobileData(o: { state: string }): Promise<Result>
   volume(o: { stream: string; action: string }): Promise<Result>
 }
 export const isAndroid = Capacitor.getPlatform() === 'android'

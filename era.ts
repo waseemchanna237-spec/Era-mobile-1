@@ -78,6 +78,9 @@ const choice = (...e: string[]) => ({ type: Type.STRING, enum: e })
 const phoneTools = isAndroid ? [
   fn('openApp', 'Open an installed Android app by its name in English letters, e.g. WhatsApp, YouTube, Settings', { name: str }),
   fn('phoneNavigate', 'Press back, go home, show recent apps or open notifications', { action: choice('back', 'home', 'recents', 'notifications') }),
+  fn('sendSms', 'Send an SMS. "to" is a contact name as saved in the phone, or a number. The app looks up the contact and asks the user to confirm.', { to: str, message: str }),
+  fn('sendWhatsApp', 'Prepare a WhatsApp message to a contact name or number. The user presses send.', { to: str, message: str, app: choice('whatsapp', 'business') }),
+  fn('setMobileData', 'Turn mobile data on or off', { state: choice('on', 'off') }),
   fn('changeVolume', 'Change media or ringtone volume', { stream: choice('media', 'ring'), action: choice('up', 'down', 'mute', 'unmute') }),
 ] : []
 const tools = [{ functionDeclarations: [
@@ -212,6 +215,9 @@ export class Era {
     this.h.log(`[TOOL] Executing ${name}`)
     if (name === 'openApp') return (await EraControl.openApp({ name: String(a.name) })).message
     if (name === 'phoneNavigate') return (await EraControl.navigate({ action: String(a.action) })).message
+    if (name === 'sendSms') return (await EraControl.sendSms({ to: String(a.to), message: String(a.message) })).message
+    if (name === 'sendWhatsApp') return (await EraControl.whatsapp({ to: String(a.to), message: String(a.message), app: String(a.app) })).message
+    if (name === 'setMobileData') return (await EraControl.mobileData({ state: String(a.state) })).message
     if (name === 'changeVolume') return (await EraControl.volume({ stream: String(a.stream), action: String(a.action) })).message
     if (name === 'openWebsite') return this.open(String(a.url))
     if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))

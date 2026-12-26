@@ -14,6 +14,9 @@ for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibility
 put('accessibility_service_config.xml', 'res', 'xml')
 
 let xml = fs.readFileSync(manifest, 'utf8')
+for (const p of ['SEND_SMS', 'READ_CONTACTS', 'ACCESS_NETWORK_STATE']) {
+  if (!xml.includes(`permission.${p}"`)) xml = xml.replace('</manifest>', `    <uses-permission android:name="android.permission.${p}" />\n</manifest>`)
+}
 if (!xml.includes('EraAccessibilityService')) {
   xml = xml.replace('</application>', `    <service
             android:name=".EraAccessibilityService"
@@ -36,7 +39,7 @@ if (!xml.includes('EraAccessibilityService')) {
         </intent>
     </queries>
 </manifest>`)
-  fs.writeFileSync(manifest, xml)
 }
+fs.writeFileSync(manifest, xml)
 if (!fs.readFileSync(manifest, 'utf8').includes('EraAccessibilityService')) throw new Error('ERA: manifest patch failed')
 console.log('ERA native files added')
