@@ -108,6 +108,11 @@ export default function App() {
     const sub = EraControl.addListener('bubble', (e) => onBubble.current(e.action))
     return () => { sub.then((s) => s.remove()) }
   }, [])
+  useEffect(() => {
+    if (!isAndroid) return
+    const sub = EraControl.addListener('sms', (s) => { setReminder(`SMS ${s.sender}: ${s.body}`); log(`[SMS] ${s.sender}`) })
+    return () => { sub.then((x) => x.remove()) }
+  }, [])
   // bubble ke liye chhoti tasveer
   useEffect(() => {
     const img = new Image()

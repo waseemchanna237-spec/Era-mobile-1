@@ -25,10 +25,12 @@ public class SmsReceiver extends BroadcastReceiver {
     sms.put("sender", sender);
     sms.put("number", number);
     sms.put("body", body.toString());
-    EraPlugin.emit("smsReceived", sms);
+    EraControlPlugin.smsIn(sms);
 
     // Native awaaz: app UI band ho tab bhi chalne ki koshish karti hai
-    EraTts.speak(context, sender + " ka naya SMS: " + body);
+    // OTP / code zor se nahi parhte
+    boolean secret = body.toString().matches("(?is).*(otp|code|pin|password).*");
+    EraTts.speak(context, sender + " ka naya SMS: " + (secret ? "is mein code hai, screen par dekh lein" : body));
     PendingResult pending = goAsync();
     new Handler(Looper.getMainLooper()).postDelayed(pending::finish, 9000);
   }

@@ -5,7 +5,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
   @Override public void onCreate(Bundle state) {
-    registerPlugin(EraPlugin.class);
+    registerPlugin(EraControlPlugin.class);
     super.onCreate(state);
   }
 }

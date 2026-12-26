@@ -1,99 +1,65 @@
 package com.era.assistant;
 
 import android.accessibilityservice.AccessibilityService;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import com.getcapacitor.JSObject;
 import java.util.Locale;
 
 public class EraAccessibilityService extends AccessibilityService {
-  private static EraAccessibilityService self;
-  private static String targetPkg, channel;
-  private static long deadline;
-  private static final Handler handler = new Handler(Looper.getMainLooper());
+  static EraAccessibilityService instance;
 
-  private static final String[] IDS = {
-    "com.whatsapp:id/send", "com.whatsapp.w4b:id/send",
-    "com.google.android.apps.messaging:id/send_message_button_icon",
-    "com.google.android.apps.messaging:id/send_message_button_container",
-    "com.samsung.android.messaging:id/send_button",
-    "com.android.mms:id/send_button"
-  };
+  @Override protected void onServiceConnected() { instance = this; }
+  @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+  @Override public void onInterrupt() { }
+  @Override public void onDestroy() { instance = null; super.onDestroy(); }
 
-  static boolean isRunning() { return self != null; }
-
-  // Button sirf tab dabta hai jab ERA ne khud arm kiya ho
-  static void arm(String pkg, String ch) {
-    disarm();
-    targetPkg = pkg;
-    channel = ch;
-    deadline = SystemClock.uptimeMillis() + 10000;
-    handler.postDelayed(EraAccessibilityService::tick, 900);
-  }
-
-  static void disarm() {
-    handler.removeCallbacksAndMessages(null);
-    deadline = 0;
-  }
-
-  private static void tick() {
-    if (deadline == 0 || self == null) return;
-    if (SystemClock.uptimeMillis() > deadline) { finish(false); return; }
-    AccessibilityNodeInfo root = self.getRootInActiveWindow();
-    if (root != null && targetPkg != null && root.getPackageName() != null
-        && targetPkg.contentEquals(root.getPackageName())) {
-      AccessibilityNodeInfo send = find(root);
-      if (send != null && click(send)) { finish(true); return; }
+  boolean run(String action) {
+    switch (action) {
+      case "back": return performGlobalAction(GLOBAL_ACTION_BACK);
+      case "home": return performGlobalAction(GLOBAL_ACTION_HOME);
+      case "recents": return performGlobalAction(GLOBAL_ACTION_RECENTS);
+      case "notifications": return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+      case "quick_settings": return performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+      default: return false;
     }
-    handler.postDelayed(EraAccessibilityService::tick, 500);
   }
 
-  private static AccessibilityNodeInfo find(AccessibilityNodeInfo root) {
-    for (String id : IDS)
-      for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(id))
-        if (n.isVisibleToUser()) return n;
-    return byLabel(root);
+  // Quick settings tile waghera: naam ka hissa bhi chalega
+  boolean tap(String label) {
+    return click(find(getRootInActiveWindow(), label.toLowerCase(Locale.ROOT), false));
   }
 
-  private static AccessibilityNodeInfo byLabel(AccessibilityNodeInfo n) {
+  // Send button: pehle ID, phir "Send" text/description. Sirf us app mein jo maangi gayi
+  boolean clickSend(String pkg) {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root == null || root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) return false;
+    for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/send"))
+      if (click(n)) return true;
+    return click(find(root, "send", true));
+  }
+
+  private AccessibilityNodeInfo find(AccessibilityNodeInfo n, String word, boolean exact) {
     if (n == null) return null;
     if (n.isVisibleToUser() && !n.isEditable()
-        && (isSend(n.getContentDescription()) || isSend(n.getText()))) return n;
+        && (matches(n.getText(), word, exact) || matches(n.getContentDescription(), word, exact))) return n;
     for (int i = 0; i < n.getChildCount(); i++) {
-      AccessibilityNodeInfo found = byLabel(n.getChild(i));
+      AccessibilityNodeInfo found = find(n.getChild(i), word, exact);
       if (found != null) return found;
     }
     return null;
   }
 
-  private static boolean isSend(CharSequence cs) {
+  private boolean matches(CharSequence cs, String word, boolean exact) {
     if (cs == null) return false;
     String s = cs.toString().trim().toLowerCase(Locale.ROOT);
-    return s.equals("send") || s.equals("send sms") || s.equals("send message");
+    return exact ? s.equals(word) : s.contains(word);
   }
 
-  private static boolean click(AccessibilityNodeInfo n) {
+  private boolean click(AccessibilityNodeInfo n) {
     while (n != null) {
-      if (n.isClickable() && n.isEnabled())
-        return n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+      if (n.isClickable()) return n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
       n = n.getParent();
     }
     return false;
   }
-
-  private static void finish(boolean sent) {
-    disarm();
-    JSObject r = new JSObject();
-    r.put("sent", sent);
-    r.put("channel", channel);
-    EraPlugin.emit("sendResult", r);
-  }
-
-  @Override protected void onServiceConnected() { self = this; }
-  @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
-  @Override public void onInterrupt() { }
-  @Override public void onDestroy() { disarm(); self = null; super.onDestroy(); }
 }

@@ -26,6 +26,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "EraControl", permissions = {
     @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
     @Permission(alias = "notify", strings = { "android.permission.POST_NOTIFICATIONS" }),
+    @Permission(alias = "incoming", strings = { Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CONTACTS }),
     @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
     @Permission(alias = "contacts", strings = { Manifest.permission.READ_CONTACTS })
 })
@@ -65,8 +66,15 @@ public class EraControlPlugin extends Plugin {
         call.resolve();
     }
 
+    private static EraControlPlugin self;
+
+    static void smsIn(JSObject sms) {
+        if (self != null) self.notifyListeners("sms", sms, true);
+    }
+
     @Override
     public void load() {
+        self = this;
         EraVoiceService.listener = action -> notifyListeners("bubble", new JSObject().put("action", action));
     }
 
@@ -77,7 +85,7 @@ public class EraControlPlugin extends Plugin {
 
     @PluginMethod
     public void requestBasic(PluginCall call) {
-        String[] aliases = Build.VERSION.SDK_INT >= 33 ? new String[] { "mic", "notify" } : new String[] { "mic" };
+        String[] aliases = Build.VERSION.SDK_INT >= 33 ? new String[] { "mic", "notify", "incoming" } : new String[] { "mic", "incoming" };
         requestPermissionForAliases(aliases, call, "basicResult");
     }
 
@@ -328,7 +336,7 @@ public class EraControlPlugin extends Plugin {
             SmsManager sms = Build.VERSION.SDK_INT >= 31
                 ? getContext().getSystemService(SmsManager.class) : SmsManager.getDefault();
             sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null);
-            done(call, true, "SMS to " + name + " handed to the phone for sending");
+            done(call, true, "SMS message send ho gaya hai. Tell the user this; do not send again.");
         } catch (Exception e) {
             done(call, false, "SMS failed: " + e.getMessage());
         }
@@ -393,8 +401,8 @@ public class EraControlPlugin extends Plugin {
     private void pressSend(PluginCall call, String name, String pkg, int tries) {
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             EraAccessibilityService service = EraAccessibilityService.instance;
-            if (service != null && service.clickId(pkg + ":id/send")) {
-                done(call, true, "send pressed for " + name);
+            if (service != null && service.clickSend(pkg)) {
+                done(call, true, "WhatsApp message send ho gaya hai. Tell the user this; do not send again.");
             } else if (service != null && tries > 1) {
                 pressSend(call, name, pkg, tries - 1);
             } else {
