@@ -261,14 +261,18 @@ public class EraControlPlugin extends Plugin {
                 String name = c.getString(0);
                 String number = c.getString(1);
                 if (name == null || number == null) continue;
-                boolean match = clean(name).contains(wanted);
+                boolean allWords = true;
+                for (String word : to.split("\\s+")) allWords &= clean(name).contains(clean(word));
+                boolean match = clean(name).contains(wanted) || allWords;
                 if (!match && !(wantedSound.length() > 1 && sound(name).contains(wantedSound))) continue;
                 String digits = number.replaceAll("[^0-9]", "");
                 String key = digits.substring(Math.max(0, digits.length() - 10));
                 (clean(name).equals(wanted) ? exact : match ? partial : alike).put(key, new String[] { name, number });
             }
         }
-        java.util.List<String[]> found = new java.util.ArrayList<>((!exact.isEmpty() ? exact : !partial.isEmpty() ? partial : alike).values());
+        java.util.LinkedHashMap<String, String[]> all = new java.util.LinkedHashMap<>(exact);
+        for (java.util.Map.Entry<String, String[]> e : partial.entrySet()) all.putIfAbsent(e.getKey(), e.getValue());
+        java.util.List<String[]> found = new java.util.ArrayList<>((all.isEmpty() ? alike : all).values());
         if (found.isEmpty()) {
             done(call, false, "no contact with that name; try the other spelling (Urdu or English) or ask the user");
         } else if (found.size() == 1) {
