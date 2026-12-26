@@ -15,6 +15,7 @@ export default function App() {
   const [battery, setBattery] = useState('n/a')
   const [link, setLink] = useState('')
   const [reminder, setReminder] = useState('')
+  const [written, setWritten] = useState('')
   const [muted, setMuted] = useState(false)
   const [settings, setSettings] = useState(!loadKeys().length)
   const [modal, setModal] = useState<'' | 'character' | 'memory'>('')
@@ -34,7 +35,7 @@ export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const term = useRef<HTMLDivElement>(null)
   const log = (m: string) => setLogs((l) => [...l.slice(-60), m])
-  const [era] = useState(() => new Era({ status: setStatus, log, slot: (i, n) => setSlot([i, n]), latency: setMs, link: setLink, alert: setReminder }))
+  const [era] = useState(() => new Era({ status: setStatus, log, slot: (i, n) => setSlot([i, n]), latency: setMs, link: setLink, alert: setReminder, write: setWritten }))
   const live = status !== 'OFFLINE'
 
   useEffect(() => {
@@ -113,6 +114,23 @@ export default function App() {
     const sub = EraControl.addListener('sms', (s) => { setReminder(`SMS ${s.sender}: ${s.body}`); log(`[SMS] ${s.sender}`) })
     return () => { sub.then((x) => x.remove()) }
   }, [])
+  const sendPicture = async (file?: File) => {
+    if (!file) return
+    try {
+      const img = await createImageBitmap(file)
+      const k = Math.min(1, 1024 / Math.max(img.width, img.height))
+      const c = document.createElement('canvas')
+      c.width = img.width * k; c.height = img.height * k
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+      await era.showPicture(c.toDataURL('image/jpeg', 0.8).split(',')[1])
+      log('[PIC] Picture bheji')
+    } catch (err) { setReminder(err instanceof Error ? err.message : 'Picture nahi bheji ja saki') }
+  }
+  const download = async () => {
+    if (isAndroid) { setReminder((await EraControl.saveText({ text: written })).message); return }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([written], { type: 'text/plain' })); a.download = 'era.txt'; a.click()
+  }
   // bubble ke liye chhoti tasveer
   useEffect(() => {
     const img = new Image()
@@ -231,6 +249,16 @@ export default function App() {
       </div>
 
       {reminder && <button onClick={() => setReminder('')} className="rounded-lg bg-[#f5c542] p-3 font-semibold text-black">⏰ {reminder}</button>}
+      <label className="neon flex justify-center p-2 font-semibold">📷 Picture bhejein
+        <input type="file" accept="image/*" className="hidden" onChange={(e) => { void sendPicture(e.target.files?.[0]); e.target.value = '' }} /></label>
+      {written && <div className="panel flex flex-col gap-2 p-3">
+        <div dir="auto" className="max-h-64 select-text overflow-auto whitespace-pre-wrap text-sm">{written}</div>
+        <div className="flex justify-around font-semibold">
+          <button onClick={() => navigator.clipboard.writeText(written).then(() => setReminder('Copy ho gaya'), () => setReminder('Copy nahi hua'))}>Copy</button>
+          <button onClick={() => void download()}>Download</button>
+          <button onClick={() => setWritten('')}>Close</button>
+        </div>
+      </div>}
       {link && <a href={link} target="_blank" rel="noopener noreferrer" onClick={() => setLink('')} className="truncate rounded-lg bg-[#2de39a] p-3 text-center font-semibold text-black">Open {link}</a>}
 
       <section className="neon p-3">

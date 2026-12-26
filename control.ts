@@ -10,6 +10,7 @@ export interface EraControlPlugin {
   addListener(event: 'sms', cb: (s: { sender: string; body: string }) => void): Promise<{ remove(): void }>
   readSms(o: { name: string }): Promise<Result>
   readWhatsApp(o: { name: string; app: string }): Promise<Result>
+  saveText(o: { text: string }): Promise<Result>
   findContact(o: { name: string }): Promise<Result>
   openAccessibilitySettings(): Promise<void>
   openAppSettings(): Promise<void>

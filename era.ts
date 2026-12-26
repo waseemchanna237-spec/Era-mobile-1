@@ -5,6 +5,7 @@ import { EraControl, isAndroid } from './control'
 const MODEL = 'gemini-3.1-flash-live-preview'
 export type Status = 'OFFLINE' | 'CONNECTING' | 'LISTENING' | 'SPEAKING'
 export interface Hooks {
+  write: (text: string) => void
   status(s: Status): void; log(m: string): void; slot(i: number, n: number): void
   latency(ms: number): void; link(url: string): void; alert(t: string): void
 }
@@ -91,6 +92,7 @@ const tools = [{ functionDeclarations: [
   fn('openWebsite', 'Open a full https URL (YouTube, Google, web.whatsapp.com). TradingView chart: https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD', { url: str }),
   fn('searchWeb', 'Open a Google search', { query: str }),
   fn('setQuickReminder', 'Set a reminder', { text: str, seconds: { type: Type.NUMBER } }),
+  fn('showText', 'ONLY when the user asks you to write or compose something (application, essay, message, list). Put exactly the requested text, with no greeting, comment or extra words, in the language they ask for. After it, say only that it is written.', { text: str }),
   fn('searchMemory', 'Search all saved memories by a word, for things not listed in Memories', { word: str }),
   fn('rememberFact', 'Save only an important lasting fact, or what the user asks you to remember. Never passwords, PINs or card numbers.', { fact: str }),
 ] }]
@@ -109,6 +111,15 @@ export class Era {
   private history: string[] = []; private said = ''; private heard = ''
   private timers: number[] = []
   constructor(private h: Hooks) {}
+
+  // picture ERA ko dikhana: wo dekh kar, mehsoos karke baat karegi
+  async showPicture(data: string) {
+    if (!this.on) await this.start()
+    for (let i = 0; i < 40 && !this.ready; i++) await new Promise((r) => setTimeout(r, 250))
+    if (!this.ready || !this.session) throw new Error('ERA online nahi hui, dobara try karein')
+    this.session.sendRealtimeInput({ video: { data, mimeType: 'image/jpeg' } })
+    this.session.sendRealtimeInput({ text: 'I am showing you this picture. Understand the mood and moment and react warmly like a friend, in my language, in one to three sentences. Do not just list objects.' })
+  }
 
   async start() {
     if (this.on) return
@@ -229,6 +240,7 @@ export class Era {
     if (name === 'changeVolume') return (await EraControl.volume({ stream: String(a.stream), action: String(a.action) })).message
     if (name === 'openWebsite') return this.open(String(a.url))
     if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))
+    if (name === 'showText') { this.h.write(String(a.text)); return 'shown on screen with copy and download buttons; do not read it aloud unless asked' }
     if (name === 'searchMemory') return loadMemories().filter((m) => m.toLowerCase().includes(String(a.word).toLowerCase())).slice(-30).join('; ') || 'nothing found'
     if (name === 'rememberFact') {
       addMemory(String(a.fact))

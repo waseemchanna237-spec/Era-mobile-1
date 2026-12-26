@@ -259,6 +259,31 @@ public class EraControlPlugin extends Plugin {
         else done(call, false, "chat not found in the list: " + name);
     }
 
+    // likha hua text Downloads folder mein
+    @PluginMethod
+    public void saveText(PluginCall call) {
+        String text = call.getString("text", "");
+        if (Build.VERSION.SDK_INT < 29) {
+            Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            getActivity().startActivity(Intent.createChooser(share, "Save / Share"));
+            done(call, true, "Kahan save karna hai, chunein");
+            return;
+        }
+        android.content.ContentValues values = new android.content.ContentValues();
+        String name = "ERA-" + System.currentTimeMillis() + ".txt";
+        values.put("_display_name", name);
+        values.put("mime_type", "text/plain");
+        try {
+            Uri uri = getContext().getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            try (java.io.OutputStream out = getContext().getContentResolver().openOutputStream(uri)) {
+                out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            done(call, true, "Downloads mein save: " + name);
+        } catch (Exception e) {
+            done(call, false, "Save nahi hua: " + e.getMessage());
+        }
+    }
+
     @PluginMethod
     public void readSms(PluginCall call) { lookup(call); }
 
