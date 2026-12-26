@@ -8,6 +8,8 @@ export interface EraControlPlugin {
   bubble(o: { on: boolean; muted?: boolean; image?: string }): Promise<void>
   addListener(event: 'bubble', cb: (e: { action: 'tap' | 'stop' }) => void): Promise<{ remove(): void }>
   addListener(event: 'sms', cb: (s: { sender: string; body: string }) => void): Promise<{ remove(): void }>
+  readSms(): Promise<Result>
+  findContact(o: { name: string }): Promise<Result>
   openAccessibilitySettings(): Promise<void>
   openAppSettings(): Promise<void>
   openApp(o: { name: string }): Promise<Result>

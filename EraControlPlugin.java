@@ -26,7 +26,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "EraControl", permissions = {
     @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }),
     @Permission(alias = "notify", strings = { "android.permission.POST_NOTIFICATIONS" }),
-    @Permission(alias = "incoming", strings = { Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CONTACTS }),
+    @Permission(alias = "incoming", strings = { Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS }),
     @Permission(alias = "sms", strings = { Manifest.permission.SEND_SMS }),
     @Permission(alias = "contacts", strings = { Manifest.permission.READ_CONTACTS })
 })
@@ -218,6 +218,59 @@ public class EraControlPlugin extends Plugin {
 
     @PluginMethod
     public void whatsapp(PluginCall call) { start(call); }
+
+    @PluginMethod
+    public void readSms(PluginCall call) { lookup(call); }
+
+    @PluginMethod
+    public void findContact(PluginCall call) { lookup(call); }
+
+    private void lookup(PluginCall call) {
+        if (getPermissionState("incoming") == PermissionState.GRANTED) answer(call);
+        else requestPermissionForAlias("incoming", call, "lookupResult");
+    }
+
+    @PermissionCallback
+    private void lookupResult(PluginCall call) {
+        if (getPermissionState("incoming") == PermissionState.GRANTED) answer(call);
+        else done(call, false, "SMS/Contacts permission is blocked. Tell the user: App settings, three dots, Allow restricted settings, then Permissions, allow SMS and Contacts.");
+    }
+
+    private void answer(PluginCall call) {
+        boolean sms = "readSms".equals(call.getMethodName());
+        StringBuilder out = new StringBuilder();
+        String wanted = clean(call.getString("name", ""));
+        Uri uri = sms ? Uri.parse("content://sms/inbox")
+                : android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI;
+        String[] cols = sms ? new String[] { "address", "body" } : new String[] { "display_name", "data1" };
+        int count = 0;
+        try (android.database.Cursor c = getContext().getContentResolver().query(
+                uri, cols, null, null, sms ? "date DESC" : "display_name")) {
+            while (c != null && count < (sms ? 5 : 10) && c.moveToNext()) {
+                String a = String.valueOf(c.getString(0)), b = String.valueOf(c.getString(1));
+                if (sms) {
+                    String who = contactName(a);
+                    out.append(who).append(" (").append(a).append("): ").append(b).append("\n");
+                } else {
+                    if (!clean(a).contains(wanted)) continue;
+                    out.append(a).append(": ").append(b).append("\n");
+                }
+                count++;
+            }
+            done(call, count > 0, count > 0 ? out.toString() : "nothing found");
+        } catch (Exception e) {
+            done(call, false, "could not read: " + e.getMessage());
+        }
+    }
+
+    private String contactName(String number) {
+        Uri uri = Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+        try (android.database.Cursor c = getContext().getContentResolver().query(
+                uri, new String[] { "display_name" }, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) { }
+        return number;
+    }
 
     private static boolean isName(String to) {
         return to.matches(".*\\p{L}.*");

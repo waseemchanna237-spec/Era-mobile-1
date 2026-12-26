@@ -14,7 +14,7 @@ for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibility
 put('accessibility_service_config.xml', 'res', 'xml')
 
 let xml = fs.readFileSync(manifest, 'utf8')
-for (const p of ['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'POST_NOTIFICATIONS', 'WAKE_LOCK', 'SEND_SMS', 'READ_CONTACTS', 'RECEIVE_SMS', 'ACCESS_NETWORK_STATE']) {
+for (const p of ['SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MICROPHONE', 'POST_NOTIFICATIONS', 'WAKE_LOCK', 'SEND_SMS', 'READ_CONTACTS', 'RECEIVE_SMS', 'READ_SMS', 'ACCESS_NETWORK_STATE']) {
   if (!xml.includes(`permission.${p}"`)) xml = xml.replace('</manifest>', `    <uses-permission android:name="android.permission.${p}" />\n</manifest>`)
 }
 if (!xml.includes('EraAccessibilityService')) {
