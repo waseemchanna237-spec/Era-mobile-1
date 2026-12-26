@@ -1,0 +1,76 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install
+      - run: npm run build
+      - run: npx cap add android
+      - run: npx cap sync android
+      - name: Mic permission
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>#' $M
+          grep uses-permission $M
+      - name: Sign with repo key
+        run: |
+          cat >> android/app/build.gradle <<'EOF2'
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file('../../debug.keystore')
+                      storePassword 'android'
+                      keyAlias 'androiddebugkey'
+                      keyPassword 'android'
+                  }
+              }
+          }
+          EOF2
+      - name: Set version and check package ID
+        run: |
+          G=android/app/build.gradle
+          CODE=$((1000 + GITHUB_RUN_NUMBER))
+          sed -i -E "s/versionCode [0-9]+/versionCode $CODE/" $G
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"1.0.$CODE\"/" $G
+          grep -q "versionCode $CODE" $G
+          grep -q "versionName \"1.0.$CODE\"" $G
+          grep -q 'applicationId "com.era.assistant"' $G
+      - name: Build
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Check signing certificate
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          WANT=$(keytool -list -v -keystore debug.keystore -storepass android | grep 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          GOT=$($APKSIGNER verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | head -1 | awk '{print $NF}')
+          echo "keystore=$WANT"
+          echo "apk=$GOT"
+          test "$WANT" = "$GOT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ERA-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Seedhi APK (Releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk ERA.apk
+          gh release create "v$GITHUB_RUN_NUMBER" ERA.apk --title "ERA $GITHUB_RUN_NUMBER" --notes "Direct APK"
