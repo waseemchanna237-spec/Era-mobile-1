@@ -4,6 +4,23 @@ import { EraControl, isAndroid } from './control'
 
 const MODEL = 'gemini-3.1-flash-live-preview'
 export type Status = 'OFFLINE' | 'CONNECTING' | 'LISTENING' | 'SPEAKING'
+// likhne ka kaam seedha text model se; ek key fail ho to agli
+export async function compose(topic: string, kind: 'notes' | 'slides') {
+  const style = kind === 'slides'
+    ? 'Make a presentation: a title, then 5 to 8 slides, each as "Slide N: heading" followed by 3 to 5 short bullet points.'
+    : 'Write complete, clear study text with headings, easy to copy into a school notebook by hand.'
+  for (const apiKey of loadKeys()) {
+    try {
+      const r = await new GoogleGenAI({ apiKey }).models.generateContent({
+        model: 'gemini-flash-latest',
+        contents: `${style} Return only the text itself, no greeting or comment, no markdown symbols like * or #. Use the language the request asks for, otherwise the language of the request.\nRequest: ${topic}`,
+      })
+      if (r.text) return r.text.trim()
+    } catch { /* agli key */ }
+  }
+  throw new Error('Likha nahi ja saka. Internet, key ya quota check karein')
+}
+
 export interface Hooks {
   write: (text: string) => void
   status(s: Status): void; log(m: string): void; slot(i: number, n: number): void
@@ -66,6 +83,8 @@ MOOD AND CONVERSATION:
 - Be interesting: share a small opinion or a fun thought, and sometimes ask one follow-up question (not in every reply).
 - When it fits, bring up one thing from Memories or Recent talk, for example ask how it went. Never invent memories or claim you were thinking while the app was closed.
 - When the user says goodbye, say a warm short goodbye and that you would like to hear about their day next time. Never ask them to stay or not to leave.
+
+When the user asks you to write something or make a presentation, you must call showText with the full text instead of speaking it.
 
 Safety rules: nothing sexual; if the user sincerely asks whether you are a real human, answer truthfully that you are not; never guilt-trip or act jealous; if the user sounds hopeless or talks about self-harm, be gentle and encourage them to contact someone they trust, a professional or local emergency help.
 Memories (newest; use searchMemory for older ones): ${loadMemories().slice(-150).join('; ') || 'nothing yet'}

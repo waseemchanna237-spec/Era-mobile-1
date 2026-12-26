@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, type Status } from './era'
+import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, compose, type Status } from './era'
 import avatar from './avatar.jpg'
 import { EraControl, isAndroid } from './control'
 import { Capacitor } from '@capacitor/core'
@@ -16,6 +16,9 @@ export default function App() {
   const [link, setLink] = useState('')
   const [reminder, setReminder] = useState('')
   const [written, setWritten] = useState('')
+  const [topic, setTopic] = useState('')
+  const [writing, setWriting] = useState(false)
+  const [saved, setSaved] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('era_notes') || '[]') } catch { return [] } })
   const [muted, setMuted] = useState(false)
   const [settings, setSettings] = useState(!loadKeys().length)
   const [modal, setModal] = useState<'' | 'character' | 'memory'>('')
@@ -130,6 +133,15 @@ export default function App() {
     if (isAndroid) { setReminder((await EraControl.saveText({ text: written })).message); return }
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([written], { type: 'text/plain' })); a.download = 'era.txt'; a.click()
+  }
+  const write = async (kind: 'notes' | 'slides') => {
+    if (!topic.trim() || writing) return
+    setWriting(true)
+    try { setWritten(await compose(topic.trim(), kind)) } catch (err) { setReminder(err instanceof Error ? err.message : 'Error') }
+    setWriting(false)
+  }
+  const keep = (list: string[]) => {
+    try { localStorage.setItem('era_notes', JSON.stringify(list)); setSaved(list) } catch { setReminder('Phone mein save nahi hua') }
   }
   // bubble ke liye chhoti tasveer
   useEffect(() => {
@@ -251,10 +263,24 @@ export default function App() {
       {reminder && <button onClick={() => setReminder('')} className="rounded-lg bg-[#f5c542] p-3 font-semibold text-black">⏰ {reminder}</button>}
       <label className="neon flex justify-center p-2 font-semibold">📷 Picture bhejein
         <input type="file" accept="image/*" className="hidden" onChange={(e) => { void sendPicture(e.target.files?.[0]); e.target.value = '' }} /></label>
+      <div className="panel flex flex-col gap-2 p-3">
+        <textarea rows={2} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Topic likhein..." className="w-full rounded bg-transparent p-1 text-sm" />
+        <div className="flex justify-around font-semibold">
+          <button disabled={writing} onClick={() => void write('notes')}>{writing ? 'Likh rahi hoon...' : 'Likho'}</button>
+          <button disabled={writing} onClick={() => void write('slides')}>Presentation</button>
+        </div>
+        {saved.length > 0 && <details><summary className="text-sm">Save ki hui ({saved.length})</summary>
+          {saved.map((t, i) => <div key={i} className="flex justify-between gap-2 py-1 text-sm">
+            <button className="truncate text-left" onClick={() => setWritten(t)}>{t.slice(0, 40)}</button>
+            <button aria-label="Delete" onClick={() => keep(saved.filter((_, j) => j !== i))}>✕</button>
+          </div>)}
+        </details>}
+      </div>
       {written && <div className="panel flex flex-col gap-2 p-3">
         <div dir="auto" className="max-h-64 select-text overflow-auto whitespace-pre-wrap text-sm">{written}</div>
         <div className="flex justify-around font-semibold">
           <button onClick={() => navigator.clipboard.writeText(written).then(() => setReminder('Copy ho gaya'), () => setReminder('Copy nahi hua'))}>Copy</button>
+          <button onClick={() => { keep([written, ...saved.filter((t) => t !== written)]); setReminder('Save ho gaya') }}>Save</button>
           <button onClick={() => void download()}>Download</button>
           <button onClick={() => setWritten('')}>Close</button>
         </div>
