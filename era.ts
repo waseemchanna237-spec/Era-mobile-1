@@ -79,7 +79,7 @@ const phoneTools = isAndroid ? [
   fn('openApp', 'Open an installed Android app by its name in English letters, e.g. WhatsApp, YouTube, Settings', { name: str }),
   fn('phoneNavigate', 'Press back, go home, show recent apps or open notifications', { action: choice('back', 'home', 'recents', 'notifications') }),
   fn('sendSms', 'Send an SMS. "to" is a contact name as saved in the phone, or a number. The app looks up the contact and asks the user to confirm.', { to: str, message: str }),
-  fn('sendWhatsApp', 'Prepare a WhatsApp message to a contact name or number. The user presses send.', { to: str, message: str, app: choice('whatsapp', 'business') }),
+  fn('sendWhatsApp', 'Send a WhatsApp message to a contact name or number.', { to: str, message: str, app: choice('whatsapp', 'business') }),
   fn('setMobileData', 'Turn mobile data on or off', { state: choice('on', 'off') }),
   fn('changeVolume', 'Change media or ringtone volume', { stream: choice('media', 'ring'), action: choice('up', 'down', 'mute', 'unmute') }),
 ] : []
@@ -198,6 +198,7 @@ export class Era {
     const functionResponses = await Promise.all(calls.map(async (f) => {
       let result: string
       try { result = await this.run(f.name!, f.args as any) } catch (e) { result = 'failed: ' + String(e) }
+      this.h.log(`[RESULT] ${f.name}: ${result}`)
       return { id: f.id, name: f.name, response: { result } }
     }))
     if (session && session === this.session) session.sendToolResponse({ functionResponses })

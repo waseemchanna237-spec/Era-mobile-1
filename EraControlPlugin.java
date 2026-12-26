@@ -145,6 +145,13 @@ public class EraControlPlugin extends Plugin {
         return to.matches(".*\\p{L}.*");
     }
 
+    private static String sound(String s) {
+        if (Build.VERSION.SDK_INT >= 29) s = android.icu.text.Transliterator.getInstance("Any-Latin; Latin-ASCII").transliterate(s);
+        s = clean(s);
+        if (s.isEmpty()) return s;
+        return (s.substring(0, 1) + s.substring(1).replaceAll("[aeiouyhw]", "")).replaceAll("(.)\\1+", "$1");
+    }
+
     private String[] missing(PluginCall call) {
         java.util.List<String> need = new java.util.ArrayList<>();
         if ("sendSms".equals(call.getMethodName()) && getPermissionState("sms") != PermissionState.GRANTED) need.add("sms");
@@ -168,67 +175,88 @@ public class EraControlPlugin extends Plugin {
     private void findNumber(PluginCall call) {
         String to = call.getString("to", "").trim();
         if (!isName(to)) {
-            deliver(call, to, to);
+            deliver(call, to, to, false);
             return;
         }
         java.util.LinkedHashMap<String, String[]> exact = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String[]> partial = new java.util.LinkedHashMap<>();
+        java.util.LinkedHashMap<String, String[]> alike = new java.util.LinkedHashMap<>();
         String wanted = clean(to);
+        String wantedSound = sound(to);
         try (android.database.Cursor c = getContext().getContentResolver().query(
                 android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 new String[] { "display_name", "data1" }, null, null, "display_name")) {
             while (c != null && c.moveToNext()) {
                 String name = c.getString(0);
                 String number = c.getString(1);
-                if (name == null || number == null || !clean(name).contains(wanted)) continue;
+                if (name == null || number == null) continue;
+                boolean match = clean(name).contains(wanted);
+                if (!match && !(wantedSound.length() > 1 && sound(name).contains(wantedSound))) continue;
                 String digits = number.replaceAll("[^0-9]", "");
                 String key = digits.substring(Math.max(0, digits.length() - 10));
-                (clean(name).equals(wanted) ? exact : partial).put(key, new String[] { name, number });
+                (clean(name).equals(wanted) ? exact : match ? partial : alike).put(key, new String[] { name, number });
             }
         }
-        java.util.List<String[]> found = new java.util.ArrayList<>((exact.isEmpty() ? partial : exact).values());
+        java.util.List<String[]> found = new java.util.ArrayList<>((!exact.isEmpty() ? exact : !partial.isEmpty() ? partial : alike).values());
         if (found.isEmpty()) {
             done(call, false, "no contact with that name; try the other spelling (Urdu or English) or ask the user");
         } else if (found.size() == 1) {
-            deliver(call, found.get(0)[0], found.get(0)[1]);
+            deliver(call, found.get(0)[0], found.get(0)[1], !exact.isEmpty());
         } else {
             String[] items = new String[Math.min(found.size(), 10)];
             for (int i = 0; i < items.length; i++) items[i] = found.get(i)[0] + "\n" + found.get(i)[1];
             getActivity().runOnUiThread(() -> new AlertDialog.Builder(getActivity())
                 .setTitle("Kaun sa contact?")
-                .setItems(items, (d, i) -> deliver(call, found.get(i)[0], found.get(i)[1]))
+                .setItems(items, (d, i) -> deliver(call, found.get(i)[0], found.get(i)[1], true))
                 .setOnCancelListener(d -> done(call, false, "user cancelled"))
                 .show());
         }
     }
 
-    private void deliver(PluginCall call, String name, String raw) {
+    // sure = pakka contact: 5 second baad khud bhej do (Cancel se ruk jata hai)
+    private void deliver(PluginCall call, String name, String raw, boolean sure) {
         String number = raw.replaceAll("[^0-9+]", "");
         String text = call.getString("message", "");
         if (number.length() < 3 || text.isEmpty()) {
             done(call, false, "recipient and message are required");
             return;
         }
-        if ("whatsapp".equals(call.getMethodName())) {
-            openChat(call, name, number, text);
-            return;
-        }
-        getActivity().runOnUiThread(() -> new AlertDialog.Builder(getActivity())
-            .setTitle("SMS bhejein? " + name + " (" + number + ")")
-            .setMessage(text)
-            .setPositiveButton("Send", (d, w) -> {
-                try {
-                    SmsManager sms = Build.VERSION.SDK_INT >= 31
-                        ? getContext().getSystemService(SmsManager.class) : SmsManager.getDefault();
-                    sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null);
-                    done(call, true, "SMS to " + name + " handed to the phone for sending");
-                } catch (Exception e) {
-                    done(call, false, "SMS failed: " + e.getMessage());
+        boolean wa = "whatsapp".equals(call.getMethodName());
+        getActivity().runOnUiThread(() -> {
+            AlertDialog dialog = new AlertDialog.Builder(getActivity())
+                .setTitle((wa ? "WhatsApp: " : "SMS: ") + name + " (" + number + ")")
+                .setMessage(text)
+                .setPositiveButton("Send", (d, w) -> {
+                    if (wa) openChat(call, name, number, text);
+                    else sendText(call, name, number, text);
+                })
+                .setNegativeButton("Cancel", (d, w) -> done(call, false, "user cancelled"))
+                .setOnCancelListener(d -> done(call, false, "user cancelled"))
+                .create();
+            dialog.show();
+            if (!sure) return;
+            android.os.CountDownTimer timer = new android.os.CountDownTimer(5000, 1000) {
+                public void onTick(long ms) {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("Send (" + (ms / 1000 + 1) + ")");
                 }
-            })
-            .setNegativeButton("Cancel", (d, w) -> done(call, false, "user cancelled the SMS"))
-            .setOnCancelListener(d -> done(call, false, "user cancelled the SMS"))
-            .show());
+                public void onFinish() {
+                    if (dialog.isShowing()) dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                }
+            };
+            dialog.setOnDismissListener(d -> timer.cancel());
+            timer.start();
+        });
+    }
+
+    private void sendText(PluginCall call, String name, String number, String text) {
+        try {
+            SmsManager sms = Build.VERSION.SDK_INT >= 31
+                ? getContext().getSystemService(SmsManager.class) : SmsManager.getDefault();
+            sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null);
+            done(call, true, "SMS to " + name + " handed to the phone for sending");
+        } catch (Exception e) {
+            done(call, false, "SMS failed: " + e.getMessage());
+        }
     }
 
     private Boolean dataOn() {
@@ -281,9 +309,23 @@ public class EraControlPlugin extends Plugin {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             getContext().startActivity(i);
-            done(call, true, "chat with " + name + " opened with the message typed; NOT sent yet, the user must press send");
+            pressSend(call, name, i.getPackage(), 6);
         } catch (android.content.ActivityNotFoundException e) {
             done(call, false, "that WhatsApp app is not installed");
         }
+    }
+
+    private void pressSend(PluginCall call, String name, String pkg, int tries) {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            EraAccessibilityService service = EraAccessibilityService.instance;
+            if (service != null && service.clickId(pkg + ":id/send")) {
+                done(call, true, "send pressed for " + name);
+            } else if (service != null && tries > 1) {
+                pressSend(call, name, pkg, tries - 1);
+            } else {
+                done(call, false, "message typed for " + name + " but NOT sent: "
+                    + (service == null ? "Accessibility is not running" : "send button not found"));
+            }
+        }, 1000);
     }
 }

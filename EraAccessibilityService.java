@@ -64,6 +64,17 @@ public class EraAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    boolean clickId(String id) {
+        for (AccessibilityWindowInfo window : getWindows()) {
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null) continue;
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(id)) {
+                if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+            }
+        }
+        return false;
+    }
+
     private AccessibilityNodeInfo find(AccessibilityNodeInfo node, String label) {
         if (node == null) return null;
         String s = (node.getText() + " " + node.getContentDescription()).toLowerCase();
