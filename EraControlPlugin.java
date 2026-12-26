@@ -284,6 +284,20 @@ public class EraControlPlugin extends Plugin {
         }
     }
 
+    // khuli chat mein hi bhejo, ERA ko aage mat lao
+    @PluginMethod
+    public void sendHere(PluginCall call) {
+        EraAccessibilityService service = EraAccessibilityService.instance;
+        String text = call.getString("message", "");
+        String chat = service == null ? null : service.openChatName();
+        String pkg = chat == null || text.isEmpty() ? null : service.typeHere(text);
+        if (pkg == null) {
+            done(call, false, "NOT sent: no WhatsApp chat is open. Ask the user whom to send to.");
+            return;
+        }
+        pressSend(call, chat, pkg, 4);
+    }
+
     @PluginMethod
     public void readSms(PluginCall call) { lookup(call); }
 
@@ -546,7 +560,7 @@ public class EraControlPlugin extends Plugin {
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
             EraAccessibilityService service = EraAccessibilityService.instance;
             if (service != null && service.clickSend(pkg)) {
-                done(call, true, "WhatsApp message send ho gaya hai. Tell the user this; do not send again.");
+                done(call, true, "WhatsApp message send ho gaya hai. Sent to " + name + ". Tell the user this; do not send again.");
             } else if (service != null && tries > 1) {
                 pressSend(call, name, pkg, tries - 1);
             } else {

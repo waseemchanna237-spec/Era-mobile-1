@@ -65,6 +65,30 @@ public class EraAccessibilityService extends AccessibilityService {
     return false;
   }
 
+  // Khuli hui WhatsApp chat ka naam; chat khuli na ho to null
+  String openChatName() {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root == null || root.getPackageName() == null) return null;
+    String pkg = root.getPackageName().toString();
+    if (!pkg.equals("com.whatsapp") && !pkg.equals("com.whatsapp.w4b")) return null;
+    for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/conversation_contact_name"))
+      if (n.getText() != null) return n.getText().toString();
+    return null;
+  }
+
+  // Message box mein likhna
+  String typeHere(String text) {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root == null || openChatName() == null) return null;
+    String pkg = root.getPackageName().toString();
+    for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/entry")) {
+      android.os.Bundle args = new android.os.Bundle();
+      args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+      if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return pkg;
+    }
+    return null;
+  }
+
   // Screen par jo likha hai wo parhna (sirf maangi gayi app)
   String screenText(String pkg) {
     AccessibilityNodeInfo root = getRootInActiveWindow();
