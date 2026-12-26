@@ -91,7 +91,12 @@ public class EraAccessibilityService extends AccessibilityService {
 
   private AccessibilityNodeInfo rootOf(String pkg) {
     AccessibilityNodeInfo root = getRootInActiveWindow();
-    return root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName()) ? root : null;
+    if (root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName())) return root;
+    for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
+      AccessibilityNodeInfo r = w.getRoot();
+      if (r != null && r.getPackageName() != null && pkg.contentEquals(r.getPackageName())) return r;
+    }
+    return null;
   }
 
   // WhatsApp ka search button dabao
@@ -122,20 +127,59 @@ public class EraAccessibilityService extends AccessibilityService {
     return null;
   }
 
-  // Search ke nateeje jin ke naam mein boley gaye saare lafz hon
+  // Search ke nateeje: pehle naam wali ID, na mile to screen par har likha hua naam
   java.util.List<AccessibilityNodeInfo> results(String pkg, String name) {
     java.util.List<AccessibilityNodeInfo> found = new java.util.ArrayList<>();
     AccessibilityNodeInfo root = rootOf(pkg);
     if (root == null) return found;
     for (String id : new String[] { "conversations_contact_name", "contactpicker_row_name", "contact_name" })
-      for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/" + id)) {
-        if (n.getText() == null) continue;
-        String row = n.getText().toString().toLowerCase(Locale.ROOT);
-        boolean all = true;
-        for (String word : name.toLowerCase(Locale.ROOT).split("\\s+")) all &= row.contains(word);
-        if (all) found.add(n);
-      }
+      for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/" + id))
+        if (n.isVisibleToUser() && sameName(n.getText(), name)) found.add(n);
+    if (found.isEmpty()) scan(root, name, found, new java.util.HashSet<>());
     return found;
+  }
+
+  private void scan(AccessibilityNodeInfo n, String name, java.util.List<AccessibilityNodeInfo> found,
+      java.util.Set<String> seen) {
+    if (n == null) return;
+    String id = String.valueOf(n.getViewIdResourceName());
+    CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+    if (n.isVisibleToUser() && !n.isEditable() && t != null && t.length() <= 60 && sameName(t, name)
+        && !id.contains("msg") && !id.contains("message") && seen.add(plain(t.toString()))) found.add(n);
+    for (int i = 0; i < n.getChildCount(); i++) scan(n.getChild(i), name, found, seen);
+  }
+
+  // emoji, nishaan aur fancy font ka farq nazar andaz
+  static String plain(String s) {
+    return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC)
+        .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+  }
+
+  static boolean sameName(CharSequence row, String name) {
+    if (row == null) return false;
+    String r = plain(row.toString());
+    boolean any = false;
+    for (String word : name.split("\\s+")) {
+      String w = plain(word);
+      if (w.isEmpty()) continue;
+      if (!r.contains(w)) return false;
+      any = true;
+    }
+    return any;
+  }
+
+  // na mile to batao ke ERA ko screen par kya dikh raha hai
+  String seen(String pkg) {
+    AccessibilityNodeInfo root = rootOf(pkg);
+    if (root == null) return "WhatsApp window not visible";
+    StringBuilder out = new StringBuilder();
+    collect(root, pkg, out);
+    return out.length() > 300 ? out.substring(0, 300) : out.toString();
+  }
+
+  static String label(AccessibilityNodeInfo n) {
+    CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+    return t == null ? "" : t.toString();
   }
 
   boolean press(AccessibilityNodeInfo n) { return click(n); }

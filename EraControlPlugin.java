@@ -314,36 +314,48 @@ public class EraControlPlugin extends Plugin {
             if (!service.openSearch(pkg)) { done(call, false, "WhatsApp search button not found. Phone must be unlocked."); return; }
             h.postDelayed(() -> {
                 if (!service.typeSearch(pkg, name)) { done(call, false, "could not type in WhatsApp search"); return; }
-                h.postDelayed(() -> pickResult(call, service, pkg, name, h), 1800);
+                h.postDelayed(() -> waitResults(call, service, pkg, name, h, 4), 1800);
             }, 1000);
         }, 2500);
+    }
+
+    // nateeje der se aayein to dobara dekho
+    private void waitResults(PluginCall call, EraAccessibilityService service, String pkg, String name,
+            Handler h, int tries) {
+        if (tries > 1 && service.results(pkg, name).isEmpty())
+            h.postDelayed(() -> waitResults(call, service, pkg, name, h, tries - 1), 900);
+        else pickResult(call, service, pkg, name, h);
     }
 
     private void pickResult(PluginCall call, EraAccessibilityService service, String pkg, String name, Handler h) {
         java.util.List<android.view.accessibility.AccessibilityNodeInfo> found = service.results(pkg, name);
         String message = call.getString("message", "");
         if (found.isEmpty()) {
-            done(call, false, "NOT sent. No match in WhatsApp search. Use findContact to get the saved spelling, then try again.");
+            done(call, false, "NOT sent. No match in WhatsApp search. Use findContact to get the saved spelling, then try again. Screen shows: " + service.seen(pkg));
             return;
         }
         int chosen = call.getInt("pick", 0) - 1;
         java.util.List<Integer> exact = new java.util.ArrayList<>();
         for (int i = 0; i < found.size(); i++)
-            if (clean(found.get(i).getText().toString()).equals(clean(name))) exact.add(i);
+            if (EraAccessibilityService.plain(EraAccessibilityService.label(found.get(i)))
+                    .equals(EraAccessibilityService.plain(name))) exact.add(i);
         if (chosen < 0 && exact.size() == 1) chosen = exact.get(0);
         // ek hi nateeja ho to sirf kholna theek hai; bhejne se pehle poochna
         if (chosen < 0 && found.size() == 1 && message.isEmpty()) chosen = 0;
         if (chosen < 0 || chosen >= found.size()) {
             StringBuilder s = new StringBuilder("NOT sent or opened. Read these to the user and ask which one. Then call again with the same name and pick = its position.\n");
-            for (int i = 0; i < Math.min(found.size(), 6); i++) s.append(i + 1).append(". ").append(found.get(i).getText()).append('\n');
+            for (int i = 0; i < Math.min(found.size(), 6); i++) s.append(i + 1).append(". ").append(EraAccessibilityService.label(found.get(i))).append('\n');
             done(call, false, s.toString());
             return;
         }
-        String chat = found.get(chosen).getText().toString();
+        String chat = EraAccessibilityService.label(found.get(chosen));
         if (!service.press(found.get(chosen))) { done(call, false, "could not open the chat"); return; }
         if (message.isEmpty()) { done(call, true, "opened chat: " + chat); return; }
         h.postDelayed(() -> {
-            if (service.typeHere(message) != null) pressSend(call, chat, pkg, 4);
+            // sahi chat khuli ho tabhi bhejo
+            String open = service.openChatName();
+            if (open != null && EraAccessibilityService.plain(open).equals(EraAccessibilityService.plain(chat))
+                    && service.typeHere(message) != null) pressSend(call, chat, pkg, 4);
             else done(call, false, "chat opened but message NOT sent");
         }, 1800);
     }
