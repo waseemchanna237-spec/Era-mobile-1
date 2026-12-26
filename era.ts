@@ -20,7 +20,7 @@ export const loadCharacter = (): Character => {
   return { ...c, name: (read<any>('era_character', {}).user === undefined ? name : c.name) || 'Zoya' }
 }
 export const loadMemories = (): string[] => read('era_memories', read('era_facts', []))
-export const saveMemories = (m: string[]) => localStorage.setItem('era_memories', JSON.stringify(m.slice(-100)))
+export const saveMemories = (m: string[]) => localStorage.setItem('era_memories', JSON.stringify(m))
 const SECRET = /pass\s?word|passcode|\bpin\b|\botp\b|\bcvv\b|card number|api[ _-]?key|\d{8,}/i
 export const addMemory = (f: string) => {
   const m = loadMemories(); f = f.trim()
@@ -35,7 +35,7 @@ async function learn(user: string, log: (m: string) => void) {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: 'openai/gpt-oss-20b', reasoning_effort: 'low', messages: [
-        { role: 'system', content: 'Extract only lasting facts about the user (name, likes, work, family, plans) from their words. One short Roman Urdu sentence per line. Skip passwords, PINs, numbers of cards or accounts, and facts already known. If nothing, reply NONE.\nKnown: ' + loadMemories().join('; ') },
+        { role: 'system', content: 'Extract only IMPORTANT lasting facts about the user (name, relationships, work, big plans, strong likes or dislikes). Ignore small talk, moods and one-off things. One short Roman Urdu sentence per line. Skip passwords, PINs, numbers of cards or accounts, and facts already known. If nothing, reply NONE.\nKnown: ' + loadMemories().join('; ') },
         { role: 'user', content: user },
       ] }),
     })
@@ -67,7 +67,7 @@ MOOD AND CONVERSATION:
 - When the user says goodbye, say a warm short goodbye and that you would like to hear about their day next time. Never ask them to stay or not to leave.
 
 Safety rules: nothing sexual; if the user sincerely asks whether you are a real human, answer truthfully that you are not; never guilt-trip or act jealous; if the user sounds hopeless or talks about self-harm, be gentle and encourage them to contact someone they trust, a professional or local emergency help.
-Memories: ${loadMemories().join('; ') || 'nothing yet'}
+Memories (newest; use searchMemory for older ones): ${loadMemories().slice(-150).join('; ') || 'nothing yet'}
 Recent talk: ${history.join(' | ') || 'none'}`
 }
 
@@ -91,7 +91,8 @@ const tools = [{ functionDeclarations: [
   fn('openWebsite', 'Open a full https URL (YouTube, Google, web.whatsapp.com). TradingView chart: https://www.tradingview.com/chart/?symbol=OANDA:XAUUSD', { url: str }),
   fn('searchWeb', 'Open a Google search', { query: str }),
   fn('setQuickReminder', 'Set a reminder', { text: str, seconds: { type: Type.NUMBER } }),
-  fn('rememberFact', 'Save a useful fact about the user. Never passwords, PINs or card numbers.', { fact: str }),
+  fn('searchMemory', 'Search all saved memories by a word, for things not listed in Memories', { word: str }),
+  fn('rememberFact', 'Save only an important lasting fact, or what the user asks you to remember. Never passwords, PINs or card numbers.', { fact: str }),
 ] }]
 
 const toB64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)))
@@ -228,6 +229,7 @@ export class Era {
     if (name === 'changeVolume') return (await EraControl.volume({ stream: String(a.stream), action: String(a.action) })).message
     if (name === 'openWebsite') return this.open(String(a.url))
     if (name === 'searchWeb') return this.open('https://www.google.com/search?q=' + encodeURIComponent(a.query))
+    if (name === 'searchMemory') return loadMemories().filter((m) => m.toLowerCase().includes(String(a.word).toLowerCase())).slice(-30).join('; ') || 'nothing found'
     if (name === 'rememberFact') {
       addMemory(String(a.fact))
       return 'saved'

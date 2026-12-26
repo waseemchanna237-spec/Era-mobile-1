@@ -38,6 +38,33 @@ public class EraAccessibilityService extends AccessibilityService {
     return click(find(root, "send", true));
   }
 
+  // Chat sirf likhe hue naam se kholo, photo par kabhi nahi
+  boolean openChat(String name) {
+    return click(findName(getRootInActiveWindow(), name.toLowerCase(Locale.ROOT)));
+  }
+
+  private AccessibilityNodeInfo findName(AccessibilityNodeInfo n, String word) {
+    if (n == null) return null;
+    if (n.isVisibleToUser() && !n.isEditable() && matches(n.getText(), word, false)) return n;
+    for (int i = 0; i < n.getChildCount(); i++) {
+      AccessibilityNodeInfo found = findName(n.getChild(i), word);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  // List ko neeche scroll karo
+  boolean scrollDown() { return scroll(getRootInActiveWindow()); }
+
+  private boolean scroll(AccessibilityNodeInfo n) {
+    if (n == null) return false;
+    String type = String.valueOf(n.getClassName());
+    if (n.isScrollable() && (type.contains("RecyclerView") || type.contains("ListView"))
+        && n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
+    for (int i = 0; i < n.getChildCount(); i++) if (scroll(n.getChild(i))) return true;
+    return false;
+  }
+
   // Screen par jo likha hai wo parhna (sirf maangi gayi app)
   String screenText(String pkg) {
     AccessibilityNodeInfo root = getRootInActiveWindow();

@@ -227,6 +227,15 @@ public class EraControlPlugin extends Plugin {
         String name = call.getString("name", "").trim();
         android.content.Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) { done(call, false, "that WhatsApp is not installed"); return; }
+        String number = "";
+        if (!name.isEmpty() && !isName(name)) number = name;
+        else if (!name.isEmpty() && getPermissionState("contacts") == PermissionState.GRANTED) {
+            java.util.List<String[]> found = search(name, new boolean[1]);
+            if (found.size() > 1) { done(call, false, choices(found) + "Then call readWhatsApp again with the chosen NUMBER as name."); return; }
+            if (found.size() == 1) number = found.get(0)[1];
+        }
+        boolean direct = !number.isEmpty();
+        if (direct) i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + international(number))).setPackage(pkg);
         // chat list se shuru
         i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
         getContext().startActivity(i);
@@ -236,10 +245,18 @@ public class EraControlPlugin extends Plugin {
             done(call, text != null, text != null ? text : "WhatsApp did not come on screen. Phone must be unlocked.");
         };
         h.postDelayed(() -> {
-            if (name.isEmpty()) read.run();
-            else if (service.screenText(pkg) != null && service.tap(name)) h.postDelayed(read, 2000);
-            else done(call, false, "chat not visible in the list: " + name);
+            if (name.isEmpty() || direct) read.run();
+            else openByName(call, service, pkg, name, h, read, 0);
         }, 3000);
+    }
+
+    private void openByName(PluginCall call, EraAccessibilityService service, String pkg, String name,
+            android.os.Handler h, Runnable read, int tries) {
+        boolean onScreen = service.screenText(pkg) != null;
+        if (onScreen && service.openChat(name)) h.postDelayed(read, 2000);
+        else if (onScreen && tries < 6 && service.scrollDown())
+            h.postDelayed(() -> openByName(call, service, pkg, name, h, read, tries + 1), 1000);
+        else done(call, false, "chat not found in the list: " + name);
     }
 
     @PluginMethod
@@ -336,9 +353,36 @@ public class EraControlPlugin extends Plugin {
         front();
         String to = call.getString("to", "").trim();
         if (!isName(to)) {
-            deliver(call, to, to, false);
+            // jo number abhi user ne list se chuna
+            String picked = offered.remove(to.replaceAll("[^0-9+]", ""));
+            deliver(call, picked != null ? picked : to, to, picked != null);
             return;
         }
+        boolean[] isExact = { false };
+        java.util.List<String[]> found = search(to, isExact);
+        if (found.isEmpty()) {
+            done(call, false, "no contact with that name; try findContact with a shorter or other spelling (Urdu or English) and ask the user");
+        } else if (found.size() == 1) {
+            deliver(call, found.get(0)[0], found.get(0)[1], isExact[0]);
+        } else {
+            done(call, false, choices(found) + "Then call the same tool again with the chosen NUMBER as 'to' and the same message.");
+        }
+    }
+
+    private final java.util.Map<String, String> offered = new java.util.HashMap<>();
+
+    private String choices(java.util.List<String[]> found) {
+        offered.clear();
+        StringBuilder s = new StringBuilder("NOT SENT OR OPENED YET. Several matches. Read them to the user with their position and ask: pehla, doosra ya teesra? Wait for the answer.\n");
+        for (int i = 0; i < Math.min(found.size(), 6); i++) {
+            String number = found.get(i)[1].replaceAll("[^0-9+]", "");
+            offered.put(number, found.get(i)[0]);
+            s.append(i + 1).append(". ").append(found.get(i)[0]).append(": ").append(number).append('\n');
+        }
+        return s.toString();
+    }
+
+    private java.util.List<String[]> search(String to, boolean[] isExact) {
         java.util.LinkedHashMap<String, String[]> exact = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String[]> partial = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String[]> alike = new java.util.LinkedHashMap<>();
@@ -363,19 +407,8 @@ public class EraControlPlugin extends Plugin {
         java.util.LinkedHashMap<String, String[]> all = new java.util.LinkedHashMap<>(exact);
         for (java.util.Map.Entry<String, String[]> e : partial.entrySet()) all.putIfAbsent(e.getKey(), e.getValue());
         java.util.List<String[]> found = new java.util.ArrayList<>((all.isEmpty() ? alike : all).values());
-        if (found.isEmpty()) {
-            done(call, false, "no contact with that name; try the other spelling (Urdu or English) or ask the user");
-        } else if (found.size() == 1) {
-            deliver(call, found.get(0)[0], found.get(0)[1], !exact.isEmpty());
-        } else {
-            String[] items = new String[Math.min(found.size(), 10)];
-            for (int i = 0; i < items.length; i++) items[i] = found.get(i)[0] + "\n" + found.get(i)[1];
-            getActivity().runOnUiThread(() -> new AlertDialog.Builder(getActivity())
-                .setTitle("Kaun sa contact?")
-                .setItems(items, (d, i) -> deliver(call, found.get(i)[0], found.get(i)[1], true))
-                .setOnCancelListener(d -> done(call, false, "user cancelled"))
-                .show());
-        }
+        isExact[0] = !exact.isEmpty();
+        return found;
     }
 
     // sure = pakka contact: 5 second baad khud bhej do (Cancel se ruk jata hai)
@@ -462,13 +495,17 @@ public class EraControlPlugin extends Plugin {
         }, 1200);
     }
 
+    private static String international(String raw) {
+        String n = raw.replaceAll("[^0-9+]", "");
+        if (n.startsWith("+")) return n.substring(1);
+        if (n.startsWith("00")) return n.substring(2);
+        if (n.startsWith("0")) return "92" + n.substring(1);
+        return n.length() == 10 && n.startsWith("3") ? "92" + n : n;
+    }
+
     // WhatsApp chat message ke saath khulti hai; Send user dabata hai
     private void openChat(PluginCall call, String name, String number, String text) {
-        String n = number.replace("+", "");
-        if (!number.startsWith("+")) {
-            if (n.startsWith("00")) n = n.substring(2);
-            else if (n.startsWith("0")) n = "92" + n.substring(1);
-        }
+        String n = international(number);
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + n + "?text=" + Uri.encode(text)));
         i.setPackage("business".equals(call.getString("app")) ? "com.whatsapp.w4b" : "com.whatsapp");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
