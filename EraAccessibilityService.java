@@ -38,6 +38,30 @@ public class EraAccessibilityService extends AccessibilityService {
     return click(find(root, "send", true));
   }
 
+  // Screen par jo likha hai wo parhna (sirf maangi gayi app)
+  String screenText(String pkg) {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root == null || root.getPackageName() == null || !pkg.contentEquals(root.getPackageName())) return null;
+    StringBuilder out = new StringBuilder();
+    collect(root, pkg, out);
+    return out.length() > 3000 ? out.substring(out.length() - 3000) : out.toString();
+  }
+
+  private void collect(AccessibilityNodeInfo n, String pkg, StringBuilder out) {
+    if (n == null) return;
+    CharSequence t = n.getText() != null ? n.getText() : n.getContentDescription();
+    if (n.isVisibleToUser() && !n.isEditable() && t != null && t.length() > 0) {
+      if ((pkg + ":id/message_text").equals(n.getViewIdResourceName())) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        int width = getResources().getDisplayMetrics().widthPixels;
+        out.append(width - r.right < r.left ? "Me: " : "Them: ");
+      }
+      out.append(t).append('\n');
+    }
+    for (int i = 0; i < n.getChildCount(); i++) collect(n.getChild(i), pkg, out);
+  }
+
   private AccessibilityNodeInfo find(AccessibilityNodeInfo n, String word, boolean exact) {
     if (n == null) return null;
     if (n.isVisibleToUser() && !n.isEditable()

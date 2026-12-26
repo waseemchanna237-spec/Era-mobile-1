@@ -220,6 +220,29 @@ public class EraControlPlugin extends Plugin {
     public void whatsapp(PluginCall call) { start(call); }
 
     @PluginMethod
+    public void readWhatsApp(PluginCall call) {
+        EraAccessibilityService service = EraAccessibilityService.instance;
+        if (service == null) { done(call, false, "Ask the user to turn on ERA Control in Accessibility settings"); return; }
+        String pkg = "business".equals(call.getString("app")) ? "com.whatsapp.w4b" : "com.whatsapp";
+        String name = call.getString("name", "").trim();
+        android.content.Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) { done(call, false, "that WhatsApp is not installed"); return; }
+        // chat list se shuru
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        getContext().startActivity(i);
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        Runnable read = () -> {
+            String text = service.screenText(pkg);
+            done(call, text != null, text != null ? text : "WhatsApp did not come on screen. Phone must be unlocked.");
+        };
+        h.postDelayed(() -> {
+            if (name.isEmpty()) read.run();
+            else if (service.screenText(pkg) != null && service.tap(name)) h.postDelayed(read, 2000);
+            else done(call, false, "chat not visible in the list: " + name);
+        }, 3000);
+    }
+
+    @PluginMethod
     public void readSms(PluginCall call) { lookup(call); }
 
     @PluginMethod
