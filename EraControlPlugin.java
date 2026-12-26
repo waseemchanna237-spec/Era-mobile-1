@@ -299,6 +299,56 @@ public class EraControlPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void whatsappSearch(PluginCall call) {
+        EraAccessibilityService service = EraAccessibilityService.instance;
+        String name = call.getString("name", "").trim();
+        String pkg = "business".equals(call.getString("app")) ? "com.whatsapp.w4b" : "com.whatsapp";
+        Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+        if (service == null || i == null || name.isEmpty()) {
+            done(call, false, service == null ? "Ask the user to turn on ERA Control" : "name missing or WhatsApp not installed");
+            return;
+        }
+        getContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        Handler h = new Handler(Looper.getMainLooper());
+        h.postDelayed(() -> {
+            if (!service.openSearch(pkg)) { done(call, false, "WhatsApp search button not found. Phone must be unlocked."); return; }
+            h.postDelayed(() -> {
+                if (!service.typeSearch(pkg, name)) { done(call, false, "could not type in WhatsApp search"); return; }
+                h.postDelayed(() -> pickResult(call, service, pkg, name, h), 1800);
+            }, 1000);
+        }, 2500);
+    }
+
+    private void pickResult(PluginCall call, EraAccessibilityService service, String pkg, String name, Handler h) {
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> found = service.results(pkg, name);
+        String message = call.getString("message", "");
+        if (found.isEmpty()) {
+            done(call, false, "NOT sent. No match in WhatsApp search. Use findContact to get the saved spelling, then try again.");
+            return;
+        }
+        int chosen = call.getInt("pick", 0) - 1;
+        java.util.List<Integer> exact = new java.util.ArrayList<>();
+        for (int i = 0; i < found.size(); i++)
+            if (clean(found.get(i).getText().toString()).equals(clean(name))) exact.add(i);
+        if (chosen < 0 && exact.size() == 1) chosen = exact.get(0);
+        // ek hi nateeja ho to sirf kholna theek hai; bhejne se pehle poochna
+        if (chosen < 0 && found.size() == 1 && message.isEmpty()) chosen = 0;
+        if (chosen < 0 || chosen >= found.size()) {
+            StringBuilder s = new StringBuilder("NOT sent or opened. Read these to the user and ask which one. Then call again with the same name and pick = its position.\n");
+            for (int i = 0; i < Math.min(found.size(), 6); i++) s.append(i + 1).append(". ").append(found.get(i).getText()).append('\n');
+            done(call, false, s.toString());
+            return;
+        }
+        String chat = found.get(chosen).getText().toString();
+        if (!service.press(found.get(chosen))) { done(call, false, "could not open the chat"); return; }
+        if (message.isEmpty()) { done(call, true, "opened chat: " + chat); return; }
+        h.postDelayed(() -> {
+            if (service.typeHere(message) != null) pressSend(call, chat, pkg, 4);
+            else done(call, false, "chat opened but message NOT sent");
+        }, 1800);
+    }
+
+    @PluginMethod
     public void readSms(PluginCall call) { lookup(call); }
 
     @PluginMethod

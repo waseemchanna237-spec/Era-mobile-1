@@ -89,6 +89,57 @@ public class EraAccessibilityService extends AccessibilityService {
     return null;
   }
 
+  private AccessibilityNodeInfo rootOf(String pkg) {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    return root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName()) ? root : null;
+  }
+
+  // WhatsApp ka search button dabao
+  boolean openSearch(String pkg) {
+    AccessibilityNodeInfo root = rootOf(pkg);
+    if (root == null) return false;
+    for (String id : new String[] { "my_search_bar", "menuitem_search", "search_bar_inner_layout" })
+      for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/" + id))
+        if (click(n)) return true;
+    return click(find(root, "search", false));
+  }
+
+  // Search box mein naam likho
+  boolean typeSearch(String pkg, String text) {
+    AccessibilityNodeInfo box = editable(rootOf(pkg));
+    if (box == null) return false;
+    android.os.Bundle args = new android.os.Bundle();
+    args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+    return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+  }
+
+  private AccessibilityNodeInfo editable(AccessibilityNodeInfo n) {
+    if (n == null || n.isEditable()) return n;
+    for (int i = 0; i < n.getChildCount(); i++) {
+      AccessibilityNodeInfo found = editable(n.getChild(i));
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  // Search ke nateeje jin ke naam mein boley gaye saare lafz hon
+  java.util.List<AccessibilityNodeInfo> results(String pkg, String name) {
+    java.util.List<AccessibilityNodeInfo> found = new java.util.ArrayList<>();
+    AccessibilityNodeInfo root = rootOf(pkg);
+    if (root == null) return found;
+    for (String id : new String[] { "conversations_contact_name", "contactpicker_row_name", "contact_name" })
+      for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/" + id)) {
+        if (n.getText() == null) continue;
+        String row = n.getText().toString().toLowerCase(Locale.ROOT);
+        boolean all = true;
+        for (String word : name.toLowerCase(Locale.ROOT).split("\\s+")) all &= row.contains(word);
+        if (all) found.add(n);
+      }
+    return found;
+  }
+
+  boolean press(AccessibilityNodeInfo n) { return click(n); }
+
   // Screen par jo likha hai wo parhna (sirf maangi gayi app)
   String screenText(String pkg) {
     AccessibilityNodeInfo root = getRootInActiveWindow();

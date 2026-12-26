@@ -12,6 +12,7 @@ export interface EraControlPlugin {
   readWhatsApp(o: { name: string; app: string }): Promise<Result>
   saveText(o: { text: string }): Promise<Result>
   sendHere(o: { message: string }): Promise<Result>
+  whatsappSearch(o: { name: string; message: string; app: string; pick: number }): Promise<Result>
   findContact(o: { name: string }): Promise<Result>
   openAccessibilitySettings(): Promise<void>
   openAppSettings(): Promise<void>
