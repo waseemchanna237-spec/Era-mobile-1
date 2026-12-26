@@ -1,88 +1,99 @@
 package com.era.assistant;
 
 import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
-import android.content.Intent;
-import android.graphics.Path;
-import android.graphics.Rect;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import com.getcapacitor.JSObject;
+import java.util.Locale;
 
 public class EraAccessibilityService extends AccessibilityService {
-    static EraAccessibilityService instance;
+  private static EraAccessibilityService self;
+  private static String targetPkg, channel;
+  private static long deadline;
+  private static final Handler handler = new Handler(Looper.getMainLooper());
 
-    @Override
-    protected void onServiceConnected() {
-        instance = this;
+  private static final String[] IDS = {
+    "com.whatsapp:id/send", "com.whatsapp.w4b:id/send",
+    "com.google.android.apps.messaging:id/send_message_button_icon",
+    "com.google.android.apps.messaging:id/send_message_button_container",
+    "com.samsung.android.messaging:id/send_button",
+    "com.android.mms:id/send_button"
+  };
+
+  static boolean isRunning() { return self != null; }
+
+  // Button sirf tab dabta hai jab ERA ne khud arm kiya ho
+  static void arm(String pkg, String ch) {
+    disarm();
+    targetPkg = pkg;
+    channel = ch;
+    deadline = SystemClock.uptimeMillis() + 10000;
+    handler.postDelayed(EraAccessibilityService::tick, 900);
+  }
+
+  static void disarm() {
+    handler.removeCallbacksAndMessages(null);
+    deadline = 0;
+  }
+
+  private static void tick() {
+    if (deadline == 0 || self == null) return;
+    if (SystemClock.uptimeMillis() > deadline) { finish(false); return; }
+    AccessibilityNodeInfo root = self.getRootInActiveWindow();
+    if (root != null && targetPkg != null && root.getPackageName() != null
+        && targetPkg.contentEquals(root.getPackageName())) {
+      AccessibilityNodeInfo send = find(root);
+      if (send != null && click(send)) { finish(true); return; }
     }
+    handler.postDelayed(EraAccessibilityService::tick, 500);
+  }
 
-    @Override
-    public boolean onUnbind(Intent intent) {
-        instance = null;
-        return super.onUnbind(intent);
+  private static AccessibilityNodeInfo find(AccessibilityNodeInfo root) {
+    for (String id : IDS)
+      for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(id))
+        if (n.isVisibleToUser()) return n;
+    return byLabel(root);
+  }
+
+  private static AccessibilityNodeInfo byLabel(AccessibilityNodeInfo n) {
+    if (n == null) return null;
+    if (n.isVisibleToUser() && !n.isEditable()
+        && (isSend(n.getContentDescription()) || isSend(n.getText()))) return n;
+    for (int i = 0; i < n.getChildCount(); i++) {
+      AccessibilityNodeInfo found = byLabel(n.getChild(i));
+      if (found != null) return found;
     }
+    return null;
+  }
 
-    @Override
-    public void onDestroy() {
-        instance = null;
-        super.onDestroy();
+  private static boolean isSend(CharSequence cs) {
+    if (cs == null) return false;
+    String s = cs.toString().trim().toLowerCase(Locale.ROOT);
+    return s.equals("send") || s.equals("send sms") || s.equals("send message");
+  }
+
+  private static boolean click(AccessibilityNodeInfo n) {
+    while (n != null) {
+      if (n.isClickable() && n.isEnabled())
+        return n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+      n = n.getParent();
     }
+    return false;
+  }
 
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) { }
+  private static void finish(boolean sent) {
+    disarm();
+    JSObject r = new JSObject();
+    r.put("sent", sent);
+    r.put("channel", channel);
+    EraPlugin.emit("sendResult", r);
+  }
 
-    @Override
-    public void onInterrupt() { }
-
-    boolean run(String action) {
-        switch (action) {
-            case "back": return performGlobalAction(GLOBAL_ACTION_BACK);
-            case "home": return performGlobalAction(GLOBAL_ACTION_HOME);
-            case "recents": return performGlobalAction(GLOBAL_ACTION_RECENTS);
-            case "notifications": return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-            case "quick_settings": return performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
-            default: return false;
-        }
-    }
-
-    // Screen par diye gaye naam wali tile dhoond kar tap karta hai
-    boolean tap(String label) {
-        for (AccessibilityWindowInfo window : getWindows()) {
-            AccessibilityNodeInfo node = find(window.getRoot(), label);
-            if (node == null) continue;
-            for (AccessibilityNodeInfo n = node; n != null; n = n.getParent()) {
-                if (n.isClickable()) return n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-            }
-            Rect r = new Rect();
-            node.getBoundsInScreen(r);
-            Path p = new Path();
-            p.moveTo(r.centerX(), r.centerY());
-            return dispatchGesture(new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(p, 0, 80)).build(), null, null);
-        }
-        return false;
-    }
-
-    boolean clickId(String id) {
-        for (AccessibilityWindowInfo window : getWindows()) {
-            AccessibilityNodeInfo root = window.getRoot();
-            if (root == null) continue;
-            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(id)) {
-                if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
-            }
-        }
-        return false;
-    }
-
-    private AccessibilityNodeInfo find(AccessibilityNodeInfo node, String label) {
-        if (node == null) return null;
-        String s = (node.getText() + " " + node.getContentDescription()).toLowerCase();
-        if (s.contains(label)) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo found = find(node.getChild(i), label);
-            if (found != null) return found;
-        }
-        return null;
-    }
+  @Override protected void onServiceConnected() { self = this; }
+  @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+  @Override public void onInterrupt() { }
+  @Override public void onDestroy() { disarm(); self = null; super.onDestroy(); }
 }
