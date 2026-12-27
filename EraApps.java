@@ -38,7 +38,7 @@ public class EraApps {
       if (!p.equals(a.getPackageName()) && !bank(a, p)) apps.put(r.loadLabel(pm) + "  (" + p + ")", p);
     }
     String[] names = apps.keySet().toArray(new String[0]);
-    int d = (int) a.getResources().getDisplayMetrics().density;
+    int dp = (int) a.getResources().getDisplayMetrics().density;
     android.widget.LinearLayout list = new android.widget.LinearLayout(a);
     list.setOrientation(android.widget.LinearLayout.VERTICAL);
     for (String key : names) {
@@ -48,12 +48,12 @@ public class EraApps {
       sw.setTextOn("ON");
       sw.setTextOff("OFF");
       sw.setShowText(true);
-      sw.setPadding(16 * d, 10 * d, 16 * d, 10 * d);
+      sw.setPadding(16 * dp, 10 * dp, 16 * dp, 10 * dp);
       try {
         android.graphics.drawable.Drawable icon = pm.getApplicationIcon(p);
-        icon.setBounds(0, 0, 36 * d, 36 * d);
+        icon.setBounds(0, 0, 36 * dp, 36 * dp);
         sw.setCompoundDrawables(icon, null, null, null);
-        sw.setCompoundDrawablePadding(12 * d);
+        sw.setCompoundDrawablePadding(12 * dp);
       } catch (Exception ignored) { }
       sw.setChecked(allowed(a, p));
       sw.setOnCheckedChangeListener((v, on) -> prefs(a).edit().putBoolean(p, on).apply());
