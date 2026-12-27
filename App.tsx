@@ -134,7 +134,7 @@ export default function App() {
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = 'era.txt'; a.click()
     return 'Download ho gaya'
   }
-  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => 'Copy ho gaya', () => 'Copy nahi hua, button dabayein')
+  const copy = (text: string) => isAndroid ? EraControl.copyText({ text }).then((r) => r.message, () => 'Copy nahi hua') : navigator.clipboard.writeText(text).then(() => 'Copy ho gaya', () => 'Copy nahi hua, button dabayein')
   actRef.current = async (action) => {
     const last = [...chat].reverse().find((m) => !m.me && m.text)?.text
     if (!last) return 'nothing written yet'

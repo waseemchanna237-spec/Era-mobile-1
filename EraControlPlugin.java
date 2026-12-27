@@ -33,6 +33,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class EraControlPlugin extends Plugin {
 
     private void done(PluginCall call, boolean ok, String message) {
+        if (!ok && EraAccessibilityService.instance == null
+                && (message.contains("ERA Control") || message.contains("Accessibility"))) {
+            try {
+                getContext().startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) { }
+            message = "Meri service ruk gayi hai. Settings khol di hain: ERA Control ko off karke dobara on karein. Tell the user exactly this.";
+        }
         JSObject r = new JSObject();
         r.put("ok", ok);
         r.put("message", message);
@@ -385,6 +393,50 @@ public class EraControlPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void copyText(PluginCall call) {
+        android.content.ClipboardManager board = (android.content.ClipboardManager)
+                getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+        board.setPrimaryClip(android.content.ClipData.newPlainText("ERA", call.getString("text", "")));
+        done(call, true, "Copy ho gaya");
+    }
+
+    @PluginMethod
+    public void readScreen(PluginCall call) {
+        EraAccessibilityService service = EraAccessibilityService.instance;
+        if (service == null) { done(call, false, "ERA Control is off"); return; }
+        String scroll = call.getString("scroll", "none");
+        if (!"none".equals(scroll)) service.scroll("down".equals(scroll));
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            String text = service.currentScreen();
+            done(call, text != null, text != null ? text : "screen could not be read");
+        }, 800);
+    }
+
+    // Claude, ChatGPT ya Gemini ko sawal bhejna
+    @PluginMethod
+    public void askAI(PluginCall call) {
+        EraAccessibilityService service = EraAccessibilityService.instance;
+        String app = call.getString("app", "");
+        String pkg = app.equals("claude") ? "com.anthropic.claude"
+                : app.equals("chatgpt") ? "com.openai.chatgpt" : "com.google.android.apps.bard";
+        if (service == null) { done(call, false, "ERA Control is off"); return; }
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(pkg)
+                .putExtra(Intent.EXTRA_TEXT, call.getString("message", ""))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(share);
+        } catch (Exception e) {
+            done(call, false, app + " app is not installed or did not accept text");
+            return;
+        }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            boolean sent = service.pressSendAny(pkg);
+            done(call, sent, sent ? "Question sent to " + app + ". When the user asks for the answer, call readScreen."
+                    : "Text is in " + app + " but Send was not pressed. Ask the user to tap Send.");
+        }, 3500);
+    }
+
+    @PluginMethod
     public void showDashboard(PluginCall call) {
         front();
         done(call, true, "ERA dashboard brought to front");
@@ -403,7 +455,9 @@ public class EraControlPlugin extends Plugin {
         h.postDelayed(() -> {
             if (!service.tap("updates") && !service.tap("status")) { done(call, false, "Updates tab not found"); return; }
             h.postDelayed(() -> {
-                if (Boolean.TRUE.equals(call.getBoolean("mine", false)) && service.tap("my status")) h.postDelayed(read, 2000);
+                if (Boolean.TRUE.equals(call.getBoolean("mine", false)) && service.tap("my status"))
+                    // eye wala button: dekhne walon ki list
+                    h.postDelayed(() -> { service.tap("view"); h.postDelayed(read, 1500); }, 2000);
                 else read.run();
             }, 1500);
         }, 2500);

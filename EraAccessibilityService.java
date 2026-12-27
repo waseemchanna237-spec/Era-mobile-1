@@ -182,6 +182,28 @@ public class EraAccessibilityService extends AccessibilityService {
     return t == null ? "" : t.toString();
   }
 
+  boolean pressSendAny(String pkg) {
+    AccessibilityNodeInfo root = rootOf(pkg);
+    return root != null && click(find(root, "send", false));
+  }
+
+  String currentScreen() {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    return root == null || root.getPackageName() == null ? null : screenText(root.getPackageName().toString());
+  }
+
+  boolean scroll(boolean down) {
+    return move(getRootInActiveWindow(), down ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+  }
+
+  private boolean move(AccessibilityNodeInfo n, int action) {
+    if (n == null) return false;
+    if (n.isScrollable() && !String.valueOf(n.getClassName()).contains("Pager") && n.performAction(action)) return true;
+    for (int i = 0; i < n.getChildCount(); i++) if (move(n.getChild(i), action)) return true;
+    return false;
+  }
+
   boolean press(AccessibilityNodeInfo n) { return click(n); }
 
   // Screen par jo likha hai wo parhna (sirf maangi gayi app)

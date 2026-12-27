@@ -13,6 +13,9 @@ export interface EraControlPlugin {
   saveText(o: { text: string }): Promise<Result>
   sendHere(o: { message: string }): Promise<Result>
   showDashboard(): Promise<Result>
+  copyText(o: { text: string }): Promise<Result>
+  readScreen(o: { scroll: string }): Promise<Result>
+  askAI(o: { app: string; message: string }): Promise<Result>
   readStatus(o: { mine: boolean; app: string }): Promise<Result>
   whatsappSearch(o: { heard: string; name: string; message: string; app: string; pick: number }): Promise<Result>
   findContact(o: { name: string }): Promise<Result>
