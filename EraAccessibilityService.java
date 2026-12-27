@@ -189,11 +189,7 @@ public class EraAccessibilityService extends AccessibilityService {
 
   String currentScreen() {
     AccessibilityNodeInfo root = getRootInActiveWindow();
-    if (root == null || root.getPackageName() == null) return null;
-    String pkg = root.getPackageName().toString();
-    // banking / wallet app samne ho to kuch na parho
-    if (pkg.toLowerCase(Locale.ROOT).matches(".*(bank|wallet|paisa|jazzcash|sadapay|nayapay|hbl|ubl|meezan|alfalah).*")) return "BLOCKED: banking app, OTP";
-    return screenText(pkg);
+    return root == null || root.getPackageName() == null ? null : screenText(root.getPackageName().toString());
   }
 
   boolean scroll(boolean down) {
