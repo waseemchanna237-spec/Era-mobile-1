@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, compose, type Status } from './era'
 import avatar from './avatar.jpg'
+import hero from './era-hero.jpg'
 import { EraControl, isAndroid } from './control'
 import { Capacitor } from '@capacitor/core'
 
@@ -37,7 +38,8 @@ export default function App() {
   const [access, setAccess] = useState(false)
   const [perm, setPerm] = useState({ overlay: false, mic: false, notifications: false })
   const [pic, setPic] = useState('')
-  const [chat, setChat] = useState<Msg[]>([])
+  const [chat, setChat] = useState<Msg[]>(() => [{ id: Date.now(), text: 'Aap wapas aa gaye, mujhe bohot khushi hui. Batayein, main kya karun? ♡' }])
+  const [pop, setPop] = useState<'' | 'theme' | 'plus'>('')
   const [theme, setTheme] = useState(() => localStorage.getItem('era_theme') || 'blue')
   const add = (m: Omit<Msg, 'id'>) => setChat((c) => [...c.slice(-30), { id: Date.now() + Math.random(), ...m }])
   const fileRef = useRef<{ id: number; data: string; mimeType: string }>()
@@ -255,6 +257,7 @@ export default function App() {
     ['Yadasat', 'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0', () => setModal('memory')],
   ] as const
 
+  const svg = (d: string) => <svg viewBox="0 0 24 24" className="h-6 w-6 text-[var(--c)]" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
   const hue = { filter: `hue-rotate(${THEMES[theme][1]}deg)` }
   const fade = 'radial-gradient(closest-side, #000 72%, transparent)'
   const side = [
@@ -269,18 +272,20 @@ export default function App() {
       <header className="flex items-center justify-between">
         <b className="text-3xl tracking-[.3em] text-[var(--c)] [text-shadow:0_0_12px_var(--c)]">{ch.name} <span className="text-[#e06bff]">♥</span></b>
         <div className="flex items-center gap-2 text-sm">
-          <button aria-label="Color badlein" onClick={() => { const k = Object.keys(THEMES); setTheme(k[(k.indexOf(theme) + 1) % k.length]) }} className="neon !rounded-full px-2 py-1">🎨</button>
+          <div className="relative">
+            <button aria-label="Color badlein" onClick={() => setPop(pop === 'theme' ? '' : 'theme')} className="neon !rounded-full px-2 py-1">🎨</button>
+            {pop === 'theme' && <div className="neon absolute right-0 top-full z-20 mt-1 flex flex-col gap-2 !bg-[#061024] p-3">
+              {Object.entries(THEMES).map(([k, [c]]) => <button key={k} onClick={() => { setTheme(k); setPop('') }} className="flex items-center gap-2 capitalize">
+                <i className="h-5 w-5 rounded-full" style={{ background: c }} />{k}{k === theme ? ' ✓' : ''}</button>)}
+            </div>}
+          </div>
           <span className="neon !rounded-full px-3 py-1"><span style={{ color: live ? '#2de39a' : '#7f93ad' }}>●</span> {live ? 'Online' : 'Offline'}</span>
         </div>
       </header>
-      <div className="relative h-[34%] shrink-0">
-        <div className="absolute right-0 top-0 h-full aspect-[580/660]" style={{ ...hue, maskImage: fade, WebkitMaskImage: fade }}>
-          <img src={ch.avatar || avatar} alt={ch.name} className="absolute inset-0 h-full w-full object-cover" />
-          <img src={ch.avatar || avatar} alt="" className="hair absolute inset-0 h-full w-full object-cover" style={{ animation: 'hair 4s ease-in-out infinite', transformOrigin: 'top', maskImage: 'radial-gradient(ellipse 14% 17% at 52% 28%, transparent 90%, #000), linear-gradient(#000 50%, transparent 72%)', maskComposite: 'intersect', WebkitMaskImage: 'radial-gradient(ellipse 14% 17% at 52% 28%, transparent 90%, #000), linear-gradient(#000 50%, transparent 72%)', WebkitMaskComposite: 'source-in' }} />
-        </div>
-        <div className="absolute left-0 top-0 flex h-full w-[38%] flex-col justify-center gap-2">
-          {side.map(([n, f]) => <button key={n} onClick={f} className="neon px-2 py-2 text-left text-sm font-semibold">{n}</button>)}
-        </div>
+      <div className="relative -mx-2 shrink-0 aspect-[941/655]" style={hue}>
+        <img src={ch.avatar || hero} alt={ch.name} className="absolute inset-0 h-full w-full object-cover" />
+        {!ch.avatar && <img src={hero} alt="" className="hair absolute inset-0 h-full w-full" style={{ animation: 'hair 4s ease-in-out infinite', transformOrigin: 'top', maskImage: 'radial-gradient(ellipse 24% 44% at 69% 46%, #000 55%, transparent), radial-gradient(ellipse 10% 17% at 68% 30%, transparent 90%, #000)', maskComposite: 'intersect', WebkitMaskImage: 'radial-gradient(ellipse 24% 44% at 69% 46%, #000 55%, transparent), radial-gradient(ellipse 10% 17% at 68% 30%, transparent 90%, #000)', WebkitMaskComposite: 'source-in' }} />}
+        {side.map(([n, f], i) => <button key={n} aria-label={n} onClick={f} className={`absolute left-[2%] h-[14.5%] w-[28%] rounded-xl ${ch.avatar ? 'neon text-sm' : ''}`} style={{ top: `${9 + i * 18}%` }}>{ch.avatar ? n : ''}</button>)}
       </div>
       {menu && <div className="neon flex flex-col gap-1 p-2">
         <nav className="grid grid-cols-4 gap-1">{DOCK.map(([n, u]) => <a key={n} href={u} target="_blank" rel="noopener noreferrer" className="neon py-2 text-center text-[10px]">{n}</a>)}</nav>
@@ -288,10 +293,20 @@ export default function App() {
       </div>}
       {reminder && <button onClick={() => setReminder('')} className="rounded-lg bg-[#f5c542] p-2 text-sm font-semibold text-black">{reminder}</button>}
       {link && <a href={link} target="_blank" rel="noopener noreferrer" onClick={() => setLink('')} className="truncate rounded-lg bg-[#2de39a] p-2 text-center text-sm text-black">Open {link}</a>}
+      <section className="neon shrink-0 px-2 py-1">
+        <div className="flex items-center gap-2">
+          <button aria-label="Awaaz" onClick={mic} className={`neon !rounded-full p-2 text-xl ${muted ? 'opacity-40' : ''}`}>{svg('M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3')}</button>
+          <canvas ref={canvas} width={320} height={120} onClick={mic} className="h-9 min-w-0 flex-1" />
+          {live && <button onClick={toggle} className="text-sm font-semibold text-[#ff5c6c]">⏹ Stop</button>}
+        </div>
+        <div className="text-center text-xs text-[var(--c)]">{!live ? 'Mic dabayein' : muted ? 'Mic band hai' : status === 'SPEAKING' ? 'Bol rahi hoon...' : 'Sun rahi hoon... ♡'}</div>
+      </section>
       <section className="neon flex min-h-0 flex-1 flex-col gap-2 p-2">
         <div className="flex justify-between font-semibold"><span>💬 {ch.name}</span><button aria-label="Chat saaf karein" onClick={() => { setChat([]); fileRef.current = undefined }}>🗑️</button></div>
         <div ref={box} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           {chat.map((m) => <div key={m.id} className={`panel max-w-[88%] shrink-0 p-2 text-sm ${m.me ? 'self-end' : 'self-start'}`}>
+            <div className="flex justify-between gap-4 text-xs"><b className="text-[var(--c)]">{m.me ? ch.user || 'Aap' : <>{ch.name} <span className="text-[#e06bff]">♥</span></>}</b>
+              <span className="opacity-60">{new Date(m.id).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span></div>
             {m.img && <img src={m.img} alt="Bheji hui picture" className="max-h-40 rounded" />}
             {m.name && <div>📄 {m.name}</div>}
             {m.text && <div dir="auto" className="select-text whitespace-pre-wrap">{m.text}</div>}
@@ -308,18 +323,16 @@ export default function App() {
           {writing && <div className="text-xs">Likh rahi hoon...</div>}
         </div>
         <div className="flex items-center gap-2">
-          <label aria-label="Picture ya PDF" className="neon !rounded-full px-3 py-1 text-xl">＋<input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = '' }} /></label>
+          <div className="relative">
+            <button aria-label="Picture ya file" onClick={() => setPop(pop === 'plus' ? '' : 'plus')} className="neon !rounded-full px-3 py-1 text-xl">＋</button>
+            {pop === 'plus' && <div className="neon absolute bottom-full left-0 z-20 mb-2 flex w-32 flex-col gap-3 !bg-[#061024] p-3">
+              {([['📷 Photos', 'image/*'], ['📄 Files', 'application/pdf']] as const).map(([n, type]) => <label key={n}>{n}
+                <input type="file" accept={type} className="hidden" onChange={(e) => { setPop(''); void attach(e.target.files?.[0]); e.target.value = '' }} /></label>)}
+            </div>}
+          </div>
           <input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Type a message..." className="panel min-w-0 flex-1 px-3 py-2 text-sm" />
-          <button aria-label="Bhejein" onClick={send} className="neon !rounded-full px-3 py-2">➤</button>
+          <button aria-label="Bhejein" onClick={send} className="neon !rounded-full px-3 py-2">{svg('M3 11l18-8-8 18-2-8z')}</button>
         </div>
-      </section>
-      <section className="neon p-2">
-        <div className="flex items-center gap-2">
-          <button aria-label="Awaaz" onClick={mic} className={`neon !rounded-full p-3 text-2xl ${muted ? 'opacity-40' : ''}`}>🎤</button>
-          <canvas ref={canvas} width={320} height={120} onClick={mic} className="h-14 min-w-0 flex-1" />
-          {live && <button onClick={toggle} className="text-sm font-semibold text-[#ff5c6c]">⏹ Stop</button>}
-        </div>
-        <div className="text-center text-xs text-[var(--c)]">{!live ? 'Mic dabayein' : muted ? 'Mic band hai' : status === 'SPEAKING' ? 'Bol rahi hoon...' : 'Sun rahi hoon... ♡'}</div>
       </section>
 
       {settings && sheet('Setting', () => setSettings(false), <>
