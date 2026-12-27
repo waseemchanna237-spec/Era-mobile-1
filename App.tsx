@@ -349,6 +349,7 @@ export default function App() {
           <h3 className="text-sm font-semibold">Permissions &amp; Setup</h3>
           {([['Microphone', perm.mic, () => EraControl.requestBasic()], ['Notifications', perm.notifications, () => EraControl.requestBasic()], ['Floating bubble (overlay)', perm.overlay, () => EraControl.openOverlaySettings()]] as const).map(([n, ok, ask]) =>
             <button key={n} onClick={ask} className="panel flex justify-between p-2"><span>{n}</span><b style={{ color: ok ? '#2de39a' : '#f5c542' }}>{ok ? 'on' : 'ijazat dein'}</b></button>)}
+          <button onClick={() => EraControl.appPermissions()} className={main}>App permissions (kis app ko control karun)</button>
           <p>Accessibility: <b style={{ color: access ? '#2de39a' : '#f5c542' }}>{access ? 'on' : 'off'}</b></p>
           <p className="text-[#7f93ad]">Back, Home, Recents aur Notifications ke liye. Downloaded apps mein "ERA Control" on karein.</p>
           <button onClick={() => EraControl.openAccessibilitySettings()} className={main}>Accessibility kholein</button>

@@ -48,6 +48,12 @@ public class EraControlPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void appPermissions(PluginCall call) {
+        getActivity().runOnUiThread(() -> EraApps.show(getActivity()));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void status(PluginCall call) {
         JSObject r = new JSObject();
         r.put("accessibility", EraAccessibilityService.instance != null);

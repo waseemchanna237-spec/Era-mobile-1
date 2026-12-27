@@ -13,6 +13,18 @@ public class EraAccessibilityService extends AccessibilityService {
   @Override public void onInterrupt() { }
   @Override public void onDestroy() { instance = null; super.onDestroy(); }
 
+  // sirf ijazat wali app ki screen
+  private boolean ok(AccessibilityNodeInfo r) {
+    if (r == null || r.getPackageName() == null) return false;
+    String p = r.getPackageName().toString();
+    return p.equals("com.android.systemui") || p.equals(getPackageName()) || EraApps.allowed(this, p);
+  }
+
+  @Override public AccessibilityNodeInfo getRootInActiveWindow() {
+    AccessibilityNodeInfo r = super.getRootInActiveWindow();
+    return ok(r) ? r : null;
+  }
+
   boolean run(String action) {
     switch (action) {
       case "back": return performGlobalAction(GLOBAL_ACTION_BACK);
@@ -94,7 +106,7 @@ public class EraAccessibilityService extends AccessibilityService {
     if (root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName())) return root;
     for (android.view.accessibility.AccessibilityWindowInfo w : getWindows()) {
       AccessibilityNodeInfo r = w.getRoot();
-      if (r != null && r.getPackageName() != null && pkg.contentEquals(r.getPackageName())) return r;
+      if (ok(r) && pkg.contentEquals(r.getPackageName())) return r;
     }
     return null;
   }

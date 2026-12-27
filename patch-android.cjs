@@ -10,7 +10,7 @@ const put = (file, ...dir) => {
   fs.mkdirSync(path.join(main, ...dir), { recursive: true })
   fs.copyFileSync(at(file), path.join(main, ...dir, file))
 }
-for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibilityService.java', 'EraVoiceService.java', 'SmsReceiver.java', 'EraTts.java']) put(f, 'java', 'com', 'era', 'assistant')
+for (const f of ['MainActivity.java', 'EraControlPlugin.java', 'EraAccessibilityService.java', 'EraVoiceService.java', 'SmsReceiver.java', 'EraTts.java', 'EraApps.java', 'EraNotifyService.java']) put(f, 'java', 'com', 'era', 'assistant')
 put('accessibility_service_config.xml', 'res', 'xml')
 
 let xml = fs.readFileSync(manifest, 'utf8')
@@ -50,6 +50,12 @@ if (!xml.includes('SmsReceiver')) {
         </receiver>
     </application>`)
   xml = xml.replace('</manifest>', `    <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>\n</manifest>`)
+}
+if (!xml.includes('EraNotifyService')) {
+  xml = xml.replace('</application>', `    <service android:name=".EraNotifyService" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+    </application>`)
 }
 fs.writeFileSync(manifest, xml)
 if (!fs.readFileSync(manifest, 'utf8').includes('EraAccessibilityService')) throw new Error('ERA: manifest patch failed')
