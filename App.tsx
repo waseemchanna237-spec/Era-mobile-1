@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, compose, type Status } from './era'
-import avatar from './avatar.jpg'
-import hero from './era-hero.jpg'
+import avatar from './era-face.jpg'
+import hero from './era-hero2.jpg'
 import { EraControl, isAndroid } from './control'
 import { Capacitor } from '@capacitor/core'
 
@@ -268,7 +268,7 @@ export default function App() {
   ] as const
   return (
     <main className="mx-auto flex h-dvh max-w-md flex-col gap-2 p-2" style={Capacitor.isNativePlatform() ? { paddingTop: 'max(env(safe-area-inset-top), 2.25rem)', paddingBottom: 'max(env(safe-area-inset-bottom), 3.25rem)' } : undefined}>
-      <style>{`@keyframes hair{0%,100%{transform:skewX(0)}50%{transform:skewX(.8deg) translateX(1.5px)}}@media(prefers-reduced-motion:reduce){.hair{animation:none!important}}`}</style>
+      <style>{`@keyframes sway{from{transform:rotate(-1.3deg)}to{transform:rotate(1.8deg) translateX(2px)}}@keyframes sway2{from{transform:rotate(1.5deg)}to{transform:rotate(-1.6deg) translateX(-2px)}}@media(prefers-reduced-motion:reduce){.hair{animation:none!important}}`}</style>
       <header className="flex items-center justify-between">
         <b className="text-3xl tracking-[.3em] text-[var(--c)] [text-shadow:0_0_12px_var(--c)]">{ch.name} <span className="text-[#e06bff]">♥</span></b>
         <div className="flex items-center gap-2 text-sm">
@@ -282,10 +282,13 @@ export default function App() {
           <span className="neon !rounded-full px-3 py-1"><span style={{ color: live ? '#2de39a' : '#7f93ad' }}>●</span> {live ? 'Online' : 'Offline'}</span>
         </div>
       </header>
-      <div className="relative -mx-2 shrink-0 aspect-[941/655]" style={hue}>
+      <div className="relative -mx-2 shrink-0 aspect-[941/702]" style={hue}>
         <img src={ch.avatar || hero} alt={ch.name} className="absolute inset-0 h-full w-full object-cover" />
-        {!ch.avatar && <img src={hero} alt="" className="hair absolute inset-0 h-full w-full" style={{ animation: 'hair 4s ease-in-out infinite', transformOrigin: 'top', maskImage: 'radial-gradient(ellipse 24% 44% at 69% 46%, #000 55%, transparent), radial-gradient(ellipse 10% 17% at 68% 30%, transparent 90%, #000)', maskComposite: 'intersect', WebkitMaskImage: 'radial-gradient(ellipse 24% 44% at 69% 46%, #000 55%, transparent), radial-gradient(ellipse 10% 17% at 68% 30%, transparent 90%, #000)', WebkitMaskComposite: 'source-in' }} />}
-        {side.map(([n, f], i) => <button key={n} aria-label={n} onClick={f} className={`absolute left-[2%] h-[14.5%] w-[28%] rounded-xl ${ch.avatar ? 'neon text-sm' : ''}`} style={{ top: `${9 + i * 18}%` }}>{ch.avatar ? n : ''}</button>)}
+        {!ch.avatar && ([['54%', 'sway', '3.2s'], ['85%', 'sway2', '2.7s']] as const).map(([x, name, time]) => {
+          const mask = `radial-gradient(ellipse 14% 34% at ${x} 50%, #000 50%, transparent)`
+          return <img key={x} src={hero} alt="" className="hair absolute inset-0 h-full w-full object-cover" style={{ animation: `${name} ${time} ease-in-out infinite alternate`, transformOrigin: '70% 15%', maskImage: mask, WebkitMaskImage: mask }} />
+        })}
+        {side.map(([n, f], i) => <button key={n} aria-label={n} onClick={f} className={`absolute left-[2%] h-[13.8%] w-[28%] rounded-xl ${ch.avatar ? 'neon text-sm' : ''}`} style={{ top: `${14.4 + i * 16.8}%` }}>{ch.avatar ? n : ''}</button>)}
       </div>
       {menu && <div className="neon flex flex-col gap-1 p-2">
         <nav className="grid grid-cols-4 gap-1">{DOCK.map(([n, u]) => <a key={n} href={u} target="_blank" rel="noopener noreferrer" className="neon py-2 text-center text-[10px]">{n}</a>)}</nav>
