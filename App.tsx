@@ -73,7 +73,8 @@ export default function App() {
   useEffect(() => { term.current?.scrollTo(0, term.current.scrollHeight) }, [logs])
 
   useEffect(() => {
-    const g = canvas.current!.getContext('2d')!
+    const g = canvas.current?.getContext('2d')
+    if (!g) return // PIN screen par canvas nahi hota
     const data = new Uint8Array(64)
     let id = 0, last = 0
     const draw = (t: number) => {
@@ -95,7 +96,7 @@ export default function App() {
     }
     id = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(id)
-  }, [era, status, theme])
+  }, [era, status, theme, locked])
 
   const toggle = () => {
     if (live) { era.stop(); setMuted(false); return }
