@@ -6,6 +6,9 @@ import { Capacitor } from '@capacitor/core'
 
 const DOCK = [['TradingView', 'https://www.tradingview.com/chart/'], ['YouTube', 'https://youtube.com'], ['Google', 'https://google.com'], ['WhatsApp', 'https://web.whatsapp.com']]
 
+type Msg = { id: number; me?: boolean; text?: string; img?: string; name?: string }
+const THEMES: Record<string, [string, number]> = { blue: ['#19b8ff', 0], green: ['#2de39a', -60], red: ['#ff3b5c', 145], purple: ['#b05cff', 65] }
+
 export default function App() {
   const [status, setStatus] = useState<Status>('OFFLINE')
   const [logs, setLogs] = useState<string[]>(['[SYS] Core Initialized'])
@@ -34,11 +37,17 @@ export default function App() {
   const [access, setAccess] = useState(false)
   const [perm, setPerm] = useState({ overlay: false, mic: false, notifications: false })
   const [pic, setPic] = useState('')
+  const [chat, setChat] = useState<Msg[]>([])
+  const [theme, setTheme] = useState(() => localStorage.getItem('era_theme') || 'blue')
+  const add = (m: Omit<Msg, 'id'>) => setChat((c) => [...c.slice(-30), { id: Date.now() + Math.random(), ...m }])
+  const fileRef = useRef<{ id: number; data: string; mimeType: string }>()
+  const actRef = useRef<(a: string) => Promise<string>>(async () => 'nothing written yet')
+  const box = useRef<HTMLDivElement>(null)
   const onBubble = useRef<(a: string) => void>(() => {})
   const canvas = useRef<HTMLCanvasElement>(null)
   const term = useRef<HTMLDivElement>(null)
   const log = (m: string) => setLogs((l) => [...l.slice(-60), m])
-  const [era] = useState(() => new Era({ status: setStatus, log, slot: (i, n) => setSlot([i, n]), latency: setMs, link: setLink, alert: setReminder, write: setWritten }))
+  const [era] = useState(() => new Era({ status: setStatus, log, slot: (i, n) => setSlot([i, n]), latency: setMs, link: setLink, alert: setReminder, write: (t: string) => add({ text: t }), act: (a: string) => actRef.current(a) }))
   const live = status !== 'OFFLINE'
 
   useEffect(() => {
@@ -74,7 +83,7 @@ export default function App() {
       data.fill(0); an?.getByteFrequencyData(data)
       const color = speaking ? '#2de39a' : '#35d8ff'
       g.clearRect(0, 0, 320, 120)
-      g.fillStyle = g.shadowColor = '#00e5ff'; g.shadowBlur = 8
+      g.fillStyle = g.shadowColor = THEMES[theme][0]; g.shadowBlur = 8
       for (let i = 0; i < 23; i++) {
         const d = Math.abs(i - 11)
         const base = (1 - d / 13) * (i % 2 ? 55 : 90)
@@ -84,7 +93,7 @@ export default function App() {
     }
     id = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(id)
-  }, [era, status])
+  }, [era, status, theme])
 
   const toggle = () => {
     if (live) { era.stop(); setMuted(false); return }
@@ -117,29 +126,61 @@ export default function App() {
     const sub = EraControl.addListener('sms', (s) => { setReminder(`SMS ${s.sender}: ${s.body}`); log(`[SMS] ${s.sender}`) })
     return () => { sub.then((x) => x.remove()) }
   }, [])
-  const sendPicture = async (file?: File) => {
-    if (!file) return
-    try {
-      const img = await createImageBitmap(file)
-      const k = Math.min(1, 1024 / Math.max(img.width, img.height))
-      const c = document.createElement('canvas')
-      c.width = img.width * k; c.height = img.height * k
-      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-      await era.showPicture(c.toDataURL('image/jpeg', 0.8).split(',')[1])
-      log('[PIC] Picture bheji')
-    } catch (err) { setReminder(err instanceof Error ? err.message : 'Picture nahi bheji ja saki') }
-  }
-  const download = async () => {
-    if (isAndroid) { setReminder((await EraControl.saveText({ text: written })).message); return }
+  const download = async (text: string) => {
+    if (isAndroid) return (await EraControl.saveText({ text })).message
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([written], { type: 'text/plain' })); a.download = 'era.txt'; a.click()
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = 'era.txt'; a.click()
+    return 'Download ho gaya'
   }
-  const write = async (kind: 'notes' | 'slides') => {
-    if (!topic.trim() || writing) return
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => 'Copy ho gaya', () => 'Copy nahi hua, button dabayein')
+  actRef.current = async (action) => {
+    const last = [...chat].reverse().find((m) => !m.me && m.text)?.text
+    if (!last) return 'nothing written yet'
+    const r = await (action === 'copy' ? copy(last) : download(last))
+    setReminder(r); return r
+  }
+  const reply = async (q: string) => {
     setWriting(true)
-    try { setWritten(await compose(topic.trim(), kind)) } catch (err) { setReminder(err instanceof Error ? err.message : 'Error') }
+    try { add({ text: await compose(q, 'chat', fileRef.current) }) } catch (err) { setReminder(err instanceof Error ? err.message : 'Error') }
     setWriting(false)
   }
+  const send = () => {
+    const q = topic.trim()
+    if (!q || writing) return
+    setTopic(''); add({ me: true, text: q }); void reply(q)
+  }
+  const attach = async (file?: File) => {
+    if (!file) return
+    if (file.size > 10e6) return setReminder('File 10 MB se chhoti honi chahiye')
+    try {
+      let url: string
+      if (file.type.startsWith('image/')) {
+        const img = await createImageBitmap(file)
+        const k = Math.min(1, 1024 / Math.max(img.width, img.height))
+        const c = document.createElement('canvas')
+        c.width = img.width * k; c.height = img.height * k
+        c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+        url = c.toDataURL('image/jpeg', 0.8)
+      } else {
+        url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(file) })
+      }
+      const pdf = !url.startsWith('data:image')
+      const id = Date.now()
+      fileRef.current = { id, data: url.split(',')[1], mimeType: pdf ? 'application/pdf' : 'image/jpeg' }
+      setChat((c) => [...c, { id, me: true, ...(pdf ? { name: file.name } : { img: url }) }])
+      if (pdf) await reply('Is file ko samjho aur mukhtasar batao, Roman Urdu mein.')
+      else await era.showPicture(fileRef.current.data)
+    } catch (err) { setReminder(err instanceof Error ? err.message : 'File nahi bheji ja saki') }
+  }
+  const remove = (id: number) => {
+    if (fileRef.current?.id === id) fileRef.current = undefined
+    setChat((c) => c.filter((m) => m.id !== id))
+  }
+  useEffect(() => {
+    document.documentElement.style.setProperty('--c', THEMES[theme][0])
+    try { localStorage.setItem('era_theme', theme) } catch { /* sirf yaad nahi rahega */ }
+  }, [theme])
+  useEffect(() => { box.current?.scrollTo(0, box.current.scrollHeight) }, [chat, writing])
   const keep = (list: string[]) => {
     try { localStorage.setItem('era_notes', JSON.stringify(list)); setSaved(list) } catch { setReminder('Phone mein save nahi hua') }
   }
@@ -188,7 +229,7 @@ export default function App() {
     ['Password lock', pin ? 'laga hua' : 'nahi laga', '#f5c542'],
   ]
   const field = 'w-full rounded border border-[#17344f] bg-[#040a14] p-2 text-sm'
-  const main = 'rounded bg-[#00e5ff] p-2 font-semibold text-black'
+  const main = 'rounded bg-[var(--c)] p-2 font-semibold text-black'
   const sheet = (title: string, close: () => void, body: React.ReactNode) => (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/80 p-4">
       <div className="panel flex max-h-full w-full max-w-sm flex-col gap-2 overflow-y-auto p-4">
@@ -200,12 +241,12 @@ export default function App() {
 
   if (locked) return (
     <main className="mx-auto flex h-dvh max-w-xs flex-col justify-center gap-3 p-4 text-center">
-      <h1 className="text-2xl text-[#00e5ff]">{ch.name} ❤️</h1>
+      <h1 className="text-2xl text-[var(--c)]">{ch.name} ❤️</h1>
       <input type="password" inputMode="numeric" placeholder="PIN" value={entry} onChange={(e) => { setEntry(e.target.value); if (e.target.value === pin) setLocked(false) }} className={field} />
     </main>
   )
 
-  const icon = (d: string, cls = 'h-5 w-5') => <svg viewBox="0 0 24 24" className={`${cls} shrink-0 text-[#00e5ff]`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+  const icon = (d: string, cls = 'h-5 w-5') => <svg viewBox="0 0 24 24" className={`${cls} shrink-0 text-[var(--c)]`} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
   const GEAR = 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2'
   const CAL = 'M4 6h16v15H4zM4 11h16M8 3v5M16 3v5'
   const buttons = [
@@ -214,85 +255,71 @@ export default function App() {
     ['Yadasat', 'M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0', () => setModal('memory')],
   ] as const
 
+  const hue = { filter: `hue-rotate(${THEMES[theme][1]}deg)` }
+  const fade = 'radial-gradient(closest-side, #000 72%, transparent)'
+  const side = [
+    ['📖 Yaaddasat', () => setModal('memory')],
+    ['🌐 Browser', () => setMenu(!menu)],
+    ['⚙️ Settings', () => setSettings(true)],
+    ['👤 Character', () => { setDraft(ch); setModal('character') }],
+  ] as const
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-2.5 p-2" style={Capacitor.isNativePlatform() ? { paddingTop: 'max(env(safe-area-inset-top), 2.25rem)', paddingBottom: 'max(env(safe-area-inset-bottom), 3.25rem)' } : undefined}>
-      <header className="flex items-center justify-between gap-1 text-[9px]">
-        <div className="flex min-w-0 items-center gap-2">
-          <button aria-label="Menu" onClick={() => setMenu(!menu)}>{icon('M3 6h18M3 12h18M3 18h18', 'h-6 w-6')}</button>
-          <b className="max-w-28 truncate text-xl tracking-[.2em] text-[#00e5ff] [text-shadow:0_0_10px_#00e5ff]">{ch.name}</b>
-          <span className="text-lg text-[#e06bff] [text-shadow:0_0_10px_#e06bff]">♥</span>
+    <main className="mx-auto flex h-dvh max-w-md flex-col gap-2 p-2" style={Capacitor.isNativePlatform() ? { paddingTop: 'max(env(safe-area-inset-top), 2.25rem)', paddingBottom: 'max(env(safe-area-inset-bottom), 3.25rem)' } : undefined}>
+      <style>{`@keyframes hair{0%,100%{transform:skewX(0)}50%{transform:skewX(.8deg) translateX(1.5px)}}@media(prefers-reduced-motion:reduce){.hair{animation:none!important}}`}</style>
+      <header className="flex items-center justify-between">
+        <b className="text-3xl tracking-[.3em] text-[var(--c)] [text-shadow:0_0_12px_var(--c)]">{ch.name} <span className="text-[#e06bff]">♥</span></b>
+        <div className="flex items-center gap-2 text-sm">
+          <button aria-label="Color badlein" onClick={() => { const k = Object.keys(THEMES); setTheme(k[(k.indexOf(theme) + 1) % k.length]) }} className="neon !rounded-full px-2 py-1">🎨</button>
+          <span className="neon !rounded-full px-3 py-1"><span style={{ color: live ? '#2de39a' : '#7f93ad' }}>●</span> {live ? 'Online' : 'Offline'}</span>
         </div>
-        <div className="flex flex-wrap justify-center gap-x-2">{badge(!!localStorage.getItem('era_groq'), 'Groq tayyar')}{badge(live && !!era.micAn && !muted, 'Mic tayyar')}</div>
-        <span className="neon !rounded-full whitespace-nowrap px-2 py-1 text-[11px] font-semibold tabular-nums">{time}</span>
       </header>
-
-      {menu && <div className="neon flex flex-col gap-2 p-2">
-        <nav className="grid grid-cols-4 gap-1">
-          {DOCK.map(([n, u]) => <a key={n} href={u} target="_blank" rel="noopener noreferrer" className="neon py-2 text-center text-[10px]">{n}</a>)}
-        </nav>
-        <div className="text-[11px]">{status} · Battery {battery}{ms ? ` · ${ms} ms` : ''} · {slot[1] ? `KEY ${slot[0]}/${slot[1]}` : 'NO KEY'}</div>
-        <div ref={(el) => { el?.scrollTo(0, el.scrollHeight) }} className="h-24 overflow-y-auto font-mono text-[10px] text-[#2de39a]">{logs.map((l, i) => <div key={i}>{l}</div>)}</div>
-      </div>}
-
-      <div className="flex flex-1 gap-2.5">
-        <section className="neon flex w-[36%] flex-col justify-between gap-2 p-2 text-[10px]">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#00e5ff]">{icon(GEAR)}SYSTEM</h2>
-          <svg viewBox="0 0 100 100" className="mx-auto w-4/5 drop-shadow-[0_0_6px_#00e5ff]" fill="none" stroke="#00e5ff" strokeWidth="1.5">
-            <circle cx="50" cy="50" r="46" /><ellipse cx="50" cy="50" rx="30" ry="46" /><ellipse cx="50" cy="50" rx="12" ry="46" /><path d="M4 50H96M50 4V96M11 25H89M11 75H89" />
-            <g fill="#2de39a" stroke="none"><circle cx="31" cy="58" r="3.5" /><circle cx="65" cy="39" r="3.5" /><circle cx="54" cy="73" r="3.5" /></g>
-          </svg>
-          <div className="flex flex-col gap-2 border-y border-[#00e5ff55] py-2">
-            {rows.map(([k, v, c]) => <div key={k} className="flex flex-wrap justify-between gap-x-1"><span>{k}</span><span className="font-semibold" style={{ color: c }}>{v}</span></div>)}
-          </div>
-          <div>
-            <div className="flex items-center gap-2 text-sm font-bold text-[#00e5ff]">{icon(CAL)}AAJ</div>
-            <div className="my-1 whitespace-nowrap text-xl font-semibold tabular-nums">{time}</div>
-            <div className="flex items-center gap-1">{icon(CAL, 'h-4 w-4')}<span>{['Itwaar', 'Peer', 'Mangal', 'Budh', 'Jumeraat', 'Jumma', 'Hafta'][now.getDay()]},<br />{now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}</span></div>
-          </div>
-        </section>
-
-        <section className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="neon relative aspect-[480/596] w-full shrink-0 overflow-hidden">
-            <img src={ch.avatar || avatar} alt={ch.name} className="absolute inset-0 h-full w-full object-cover" />
-          </div>
-          {buttons.map(([n, d, f]) =>
-            <button key={n} onClick={f} className="neon flex flex-1 items-center gap-4 px-5 py-2.5 text-lg font-semibold">{icon(d, 'h-7 w-7')}{n}</button>)}
-        </section>
-      </div>
-
-      {reminder && <button onClick={() => setReminder('')} className="rounded-lg bg-[#f5c542] p-3 font-semibold text-black">⏰ {reminder}</button>}
-      <label className="neon flex justify-center p-2 font-semibold">📷 Picture bhejein
-        <input type="file" accept="image/*" className="hidden" onChange={(e) => { void sendPicture(e.target.files?.[0]); e.target.value = '' }} /></label>
-      <div className="panel flex flex-col gap-2 p-3">
-        <textarea rows={2} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Topic likhein..." className="w-full rounded bg-transparent p-1 text-sm" />
-        <div className="flex justify-around font-semibold">
-          <button disabled={writing} onClick={() => void write('notes')}>{writing ? 'Likh rahi hoon...' : 'Likho'}</button>
-          <button disabled={writing} onClick={() => void write('slides')}>Presentation</button>
+      <div className="relative h-[34%] shrink-0">
+        <div className="absolute right-0 top-0 h-full aspect-[580/660]" style={{ ...hue, maskImage: fade, WebkitMaskImage: fade }}>
+          <img src={ch.avatar || avatar} alt={ch.name} className="absolute inset-0 h-full w-full object-cover" />
+          <img src={ch.avatar || avatar} alt="" className="hair absolute inset-0 h-full w-full object-cover" style={{ animation: 'hair 4s ease-in-out infinite', transformOrigin: 'top', maskImage: 'radial-gradient(ellipse 14% 17% at 52% 28%, transparent 90%, #000), linear-gradient(#000 50%, transparent 72%)', maskComposite: 'intersect', WebkitMaskImage: 'radial-gradient(ellipse 14% 17% at 52% 28%, transparent 90%, #000), linear-gradient(#000 50%, transparent 72%)', WebkitMaskComposite: 'source-in' }} />
         </div>
-        {saved.length > 0 && <details><summary className="text-sm">Save ki hui ({saved.length})</summary>
-          {saved.map((t, i) => <div key={i} className="flex justify-between gap-2 py-1 text-sm">
-            <button className="truncate text-left" onClick={() => setWritten(t)}>{t.slice(0, 40)}</button>
-            <button aria-label="Delete" onClick={() => keep(saved.filter((_, j) => j !== i))}>✕</button>
+        <div className="absolute left-0 top-0 flex h-full w-[38%] flex-col justify-center gap-2">
+          {side.map(([n, f]) => <button key={n} onClick={f} className="neon px-2 py-2 text-left text-sm font-semibold">{n}</button>)}
+        </div>
+      </div>
+      {menu && <div className="neon flex flex-col gap-1 p-2">
+        <nav className="grid grid-cols-4 gap-1">{DOCK.map(([n, u]) => <a key={n} href={u} target="_blank" rel="noopener noreferrer" className="neon py-2 text-center text-[10px]">{n}</a>)}</nav>
+        <div className="h-16 overflow-y-auto font-mono text-[10px]">{logs.map((l, i) => <div key={i}>{l}</div>)}</div>
+      </div>}
+      {reminder && <button onClick={() => setReminder('')} className="rounded-lg bg-[#f5c542] p-2 text-sm font-semibold text-black">{reminder}</button>}
+      {link && <a href={link} target="_blank" rel="noopener noreferrer" onClick={() => setLink('')} className="truncate rounded-lg bg-[#2de39a] p-2 text-center text-sm text-black">Open {link}</a>}
+      <section className="neon flex min-h-0 flex-1 flex-col gap-2 p-2">
+        <div className="flex justify-between font-semibold"><span>💬 {ch.name}</span><button aria-label="Chat saaf karein" onClick={() => { setChat([]); fileRef.current = undefined }}>🗑️</button></div>
+        <div ref={box} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+          {chat.map((m) => <div key={m.id} className={`panel max-w-[88%] shrink-0 p-2 text-sm ${m.me ? 'self-end' : 'self-start'}`}>
+            {m.img && <img src={m.img} alt="Bheji hui picture" className="max-h-40 rounded" />}
+            {m.name && <div>📄 {m.name}</div>}
+            {m.text && <div dir="auto" className="select-text whitespace-pre-wrap">{m.text}</div>}
+            <div className="mt-1 flex justify-end gap-3 text-xs text-[var(--c)]">
+              {!m.me && m.text && <>
+                <button onClick={() => void copy(m.text!).then(setReminder)}>Copy</button>
+                <button onClick={() => void download(m.text!).then(setReminder)}>Download</button>
+                <a href={`https://wa.me/?text=${encodeURIComponent(m.text)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                <button onClick={() => { keep([m.text!, ...saved.filter((t) => t !== m.text)]); setReminder('Save ho gaya') }}>Save</button>
+              </>}
+              <button aria-label="Delete" onClick={() => remove(m.id)}>🗑️</button>
+            </div>
           </div>)}
-        </details>}
-      </div>
-      {written && <div className="panel flex flex-col gap-2 p-3">
-        <div dir="auto" className="max-h-64 select-text overflow-auto whitespace-pre-wrap text-sm">{written}</div>
-        <div className="flex justify-around font-semibold">
-          <button onClick={() => navigator.clipboard.writeText(written).then(() => setReminder('Copy ho gaya'), () => setReminder('Copy nahi hua'))}>Copy</button>
-          <button onClick={() => { keep([written, ...saved.filter((t) => t !== written)]); setReminder('Save ho gaya') }}>Save</button>
-          <button onClick={() => void download()}>Download</button>
-          <button onClick={() => setWritten('')}>Close</button>
+          {writing && <div className="text-xs">Likh rahi hoon...</div>}
         </div>
-      </div>}
-      {link && <a href={link} target="_blank" rel="noopener noreferrer" onClick={() => setLink('')} className="truncate rounded-lg bg-[#2de39a] p-3 text-center font-semibold text-black">Open {link}</a>}
-
-      <section className="neon p-3">
-        <div className="flex items-center justify-between">
-          <button onClick={mic} className={`flex items-center gap-3 text-lg font-bold text-[#00e5ff] ${muted ? 'opacity-40' : ''}`}>{icon('M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v3M8 21h8', 'h-8 w-8')}AWAAZ</button>
-          {live && <button onClick={toggle} className="text-sm font-semibold text-[#ff5c6c]">Stop</button>}
+        <div className="flex items-center gap-2">
+          <label aria-label="Picture ya PDF" className="neon !rounded-full px-3 py-1 text-xl">＋<input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = '' }} /></label>
+          <input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Type a message..." className="panel min-w-0 flex-1 px-3 py-2 text-sm" />
+          <button aria-label="Bhejein" onClick={send} className="neon !rounded-full px-3 py-2">➤</button>
         </div>
-        <canvas ref={canvas} width={320} height={120} onClick={mic} className="h-24 w-full" />
+      </section>
+      <section className="neon p-2">
+        <div className="flex items-center gap-2">
+          <button aria-label="Awaaz" onClick={mic} className={`neon !rounded-full p-3 text-2xl ${muted ? 'opacity-40' : ''}`}>🎤</button>
+          <canvas ref={canvas} width={320} height={120} onClick={mic} className="h-14 min-w-0 flex-1" />
+          {live && <button onClick={toggle} className="text-sm font-semibold text-[#ff5c6c]">⏹ Stop</button>}
+        </div>
+        <div className="text-center text-xs text-[var(--c)]">{!live ? 'Mic dabayein' : muted ? 'Mic band hai' : status === 'SPEAKING' ? 'Bol rahi hoon...' : 'Sun rahi hoon... ♡'}</div>
       </section>
 
       {settings && sheet('Setting', () => setSettings(false), <>
@@ -318,7 +345,7 @@ export default function App() {
         <input value={draft.user} maxLength={24} placeholder="Aap ka naam" onChange={(e) => setDraft({ ...draft, user: e.target.value })} className={field} />
         <div className="flex flex-wrap gap-1">
           {['Friendly & Helpful', 'Smart & Professional', 'Funny & Playful', 'Strict & Direct'].map((p) =>
-            <button key={p} onClick={() => setDraft({ ...draft, style: p })} className={`rounded-full border border-[#00e5ff] px-3 py-1 text-xs ${draft.style === p ? 'bg-[#00e5ff] text-black' : ''}`}>{p}</button>)}
+            <button key={p} onClick={() => setDraft({ ...draft, style: p })} className={`rounded-full border border-[var(--c)] px-3 py-1 text-xs ${draft.style === p ? 'bg-[var(--c)] text-black' : ''}`}>{p}</button>)}
         </div>
         <textarea rows={4} value={draft.custom} placeholder="Kaise baat kare? Apne alfaaz mein likhein" onChange={(e) => setDraft({ ...draft, custom: e.target.value })} className={field} />
         <label className="text-xs">Avatar image<input type="file" accept="image/*" onChange={(e) => upload(e.target.files?.[0])} className={field} /></label>
@@ -327,6 +354,7 @@ export default function App() {
       </>)}
 
       {modal === 'memory' && sheet(`Yadasat (${memories.length})`, () => setModal(''), <>
+        {saved.map((t, i) => <div key={t} className="panel flex justify-between gap-2 p-2 text-sm"><button className="truncate" onClick={() => { add({ text: t }); setModal('') }}>📝 {t.slice(0, 40)}</button><button aria-label="Delete" onClick={() => keep(saved.filter((_, j) => j !== i))}>✕</button></div>)}
         <input value={note} placeholder="Nayi baat likhein" onChange={(e) => setNote(e.target.value)} className={field} />
         <button onClick={() => { addMemory(note); setNote('') }} className={main}>Add</button>
         {memories.map((m, i) => <div key={m} className="panel flex justify-between gap-2 p-2 text-sm">{m}
