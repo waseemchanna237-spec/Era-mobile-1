@@ -3,6 +3,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 export interface Result { ok: boolean; message: string }
 export interface EraControlPlugin {
   appPermissions(): Promise<void>
+  screenAction(o: { label: string; text: string; confirmed: string }): Promise<{ ok: boolean; message: string }>
   status(): Promise<{ accessibility: boolean; overlay: boolean; mic: boolean; notifications: boolean }>
   requestBasic(): Promise<void>
   openOverlaySettings(): Promise<void>

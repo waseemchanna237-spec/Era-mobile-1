@@ -48,6 +48,21 @@ public class EraControlPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void screenAction(PluginCall call) {
+        EraAccessibilityService s = EraAccessibilityService.instance;
+        if (s == null) { done(call, false, "Ask the user to turn on ERA Control"); return; }
+        String label = call.getString("label", "").trim();
+        String text = call.getString("text", "");
+        boolean risky = label.toLowerCase().matches("(?s).*(block|delete|remove|report|send|post|upload|publish|save|log ?out|clear|ok|yes|confirm).*");
+        if (text.isEmpty() && risky && !"yes".equals(call.getString("confirmed"))) {
+            done(call, false, "NOT tapped. Ask the user to confirm, then call again with confirmed = yes.");
+            return;
+        }
+        boolean ok = !text.isEmpty() ? s.typeAny(text) : !label.isEmpty() && s.tapAny(label);
+        done(call, ok, ok ? "done. Read the screen to check the result." : "Not found, or this app is not allowed in App permissions.");
+    }
+
+    @PluginMethod
     public void appPermissions(PluginCall call) {
         getActivity().runOnUiThread(() -> EraApps.show(getActivity()));
         call.resolve();
@@ -321,6 +336,7 @@ public class EraControlPlugin extends Plugin {
         if (known == null && !said.isEmpty() && getPermissionState("contacts") == PermissionState.GRANTED) {
             String close = closeNames(said);
             if (!close.isEmpty()) {
+                asked = said;
                 done(call, false, "NOT sent or opened. No exact contact. Similar: " + close
                         + ". Ask the user which one, then call again with that exact name and heard = \"" + said + "\".");
                 return;
@@ -354,6 +370,9 @@ public class EraControlPlugin extends Plugin {
     private android.content.SharedPreferences names() {
         return getContext().getSharedPreferences("era_names", 0);
     }
+
+    // jis naam par ERA ne poocha tha
+    private String asked = "";
 
     private String remembered(String said) {
         return names().getString(EraAccessibilityService.plain(said), null);
@@ -485,6 +504,7 @@ public class EraControlPlugin extends Plugin {
         // ek hi nateeja ho to sirf kholna theek hai; bhejne se pehle poochna
         if (chosen < 0 && found.size() == 1 && message.isEmpty()) chosen = 0;
         if (chosen < 0 || chosen >= found.size()) {
+            asked = call.getString("name", "");
             StringBuilder s = new StringBuilder("NOT sent or opened. Read these to the user and ask which one. Then call again with the same name and pick = its position.\n");
             for (int i = 0; i < Math.min(found.size(), 6); i++) s.append(i + 1).append(". ").append(EraAccessibilityService.label(found.get(i))).append('\n');
             done(call, false, s.toString());
@@ -496,6 +516,10 @@ public class EraControlPlugin extends Plugin {
         String heard = call.getString("heard", "");
         if (heard.isEmpty() && call.getInt("pick", 0) > 0) heard = call.getString("name", "");
         if (!heard.isEmpty()) names().edit().putString(EraAccessibilityService.plain(heard), chat).apply();
+        if (!asked.isEmpty()) {
+            names().edit().putString(EraAccessibilityService.plain(asked), chat).apply();
+            asked = "";
+        }
         if (message.isEmpty()) { done(call, true, "opened chat: " + chat); return; }
         h.postDelayed(() -> {
             // sahi chat khuli ho tabhi bhejo

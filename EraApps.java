@@ -38,10 +38,31 @@ public class EraApps {
       if (!p.equals(a.getPackageName()) && !bank(a, p)) apps.put(r.loadLabel(pm) + "  (" + p + ")", p);
     }
     String[] names = apps.keySet().toArray(new String[0]);
-    boolean[] on = new boolean[names.length];
-    for (int i = 0; i < names.length; i++) on[i] = allowed(a, apps.get(names[i]));
+    int d = (int) a.getResources().getDisplayMetrics().density;
+    android.widget.LinearLayout list = new android.widget.LinearLayout(a);
+    list.setOrientation(android.widget.LinearLayout.VERTICAL);
+    for (String key : names) {
+      String p = apps.get(key);
+      android.widget.Switch sw = new android.widget.Switch(a);
+      sw.setText(key.substring(0, key.lastIndexOf("  (")));
+      sw.setTextOn("ON");
+      sw.setTextOff("OFF");
+      sw.setShowText(true);
+      sw.setPadding(16 * d, 10 * d, 16 * d, 10 * d);
+      try {
+        android.graphics.drawable.Drawable icon = pm.getApplicationIcon(p);
+        icon.setBounds(0, 0, 36 * d, 36 * d);
+        sw.setCompoundDrawables(icon, null, null, null);
+        sw.setCompoundDrawablePadding(12 * d);
+      } catch (Exception ignored) { }
+      sw.setChecked(allowed(a, p));
+      sw.setOnCheckedChangeListener((v, on) -> prefs(a).edit().putBoolean(p, on).apply());
+      list.addView(sw);
+    }
+    android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+    scroll.addView(list);
     new AlertDialog.Builder(a).setTitle("ERA kis app ko control kare?")
-        .setMultiChoiceItems(names, on, (d, i, v) -> prefs(a).edit().putBoolean(apps.get(names[i]), v).apply())
+        .setView(scroll)
         .setPositiveButton("Ho gaya", null)
         .setNeutralButton("Notification access", (d, i) ->
             a.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)))

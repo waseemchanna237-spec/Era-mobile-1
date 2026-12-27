@@ -17,12 +17,27 @@ public class EraAccessibilityService extends AccessibilityService {
   private boolean ok(AccessibilityNodeInfo r) {
     if (r == null || r.getPackageName() == null) return false;
     String p = r.getPackageName().toString();
-    return p.equals("com.android.systemui") || p.equals(getPackageName()) || EraApps.allowed(this, p);
+    return p.contains("providers.media") || p.contains("documentsui") || p.contains("photopicker") || p.equals("com.android.systemui") || p.equals(getPackageName()) || EraApps.allowed(this, p);
   }
 
   @Override public AccessibilityNodeInfo getRootInActiveWindow() {
     AccessibilityNodeInfo r = super.getRootInActiveWindow();
     return ok(r) ? r : null;
+  }
+
+  boolean tapAny(String label) {
+    String word = label.toLowerCase(Locale.ROOT);
+    AccessibilityNodeInfo n = find(getRootInActiveWindow(), word, true);
+    if (n == null) n = find(getRootInActiveWindow(), word, false);
+    return click(n);
+  }
+
+  boolean typeAny(String text) {
+    AccessibilityNodeInfo box = editable(getRootInActiveWindow());
+    if (box == null) return false;
+    android.os.Bundle args = new android.os.Bundle();
+    args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+    return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
   }
 
   boolean run(String action) {
