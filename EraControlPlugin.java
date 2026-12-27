@@ -301,7 +301,17 @@ public class EraControlPlugin extends Plugin {
     @PluginMethod
     public void whatsappSearch(PluginCall call) {
         EraAccessibilityService service = EraAccessibilityService.instance;
-        String name = call.getString("name", "").trim();
+        String said = call.getString("name", "").trim();
+        String known = remembered(said);
+        String name = known != null ? known : said;
+        if (known == null && !said.isEmpty() && getPermissionState("contacts") == PermissionState.GRANTED) {
+            String close = closeNames(said);
+            if (!close.isEmpty()) {
+                done(call, false, "NOT sent or opened. No exact contact. Similar: " + close
+                        + ". Ask the user which one, then call again with that exact name and heard = \"" + said + "\".");
+                return;
+            }
+        }
         String pkg = "business".equals(call.getString("app")) ? "com.whatsapp.w4b" : "com.whatsapp";
         Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
         if (service == null || i == null || name.isEmpty()) {
@@ -327,6 +337,78 @@ public class EraControlPlugin extends Plugin {
         else pickResult(call, service, pkg, name, h);
     }
 
+    private android.content.SharedPreferences names() {
+        return getContext().getSharedPreferences("era_names", 0);
+    }
+
+    private String remembered(String said) {
+        return names().getString(EraAccessibilityService.plain(said), null);
+    }
+
+    // sahi naam mil jaye to khali; warna 1-2 haraf ke farq wale contacts
+    private String closeNames(String said) {
+        java.util.LinkedHashSet<String> close = new java.util.LinkedHashSet<>();
+        try (android.database.Cursor c = getContext().getContentResolver().query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[] { "display_name" }, null, null, "display_name")) {
+            while (c != null && c.moveToNext()) {
+                String full = c.getString(0);
+                if (full == null) continue;
+                if (EraAccessibilityService.sameName(full, said)) return "";
+                boolean all = true;
+                for (String word : said.split("\\s+")) {
+                    String w = EraAccessibilityService.plain(word);
+                    boolean hit = false;
+                    for (String part : full.split("\\s+"))
+                        hit |= distance(w, EraAccessibilityService.plain(part)) <= (w.length() <= 4 ? 1 : 2);
+                    all &= hit;
+                }
+                if (all && close.size() < 4) close.add(full);
+            }
+        }
+        return String.join(", ", close);
+    }
+
+    // haraf ka farq; aage peeche haraf (Bhai, Bahi) ek ghalati
+    private static int distance(String a, String b) {
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) d[i][0] = i;
+        for (int j = 0; j <= b.length(); j++) d[0][j] = j;
+        for (int i = 1; i <= a.length(); i++)
+            for (int j = 1; j <= b.length(); j++) {
+                d[i][j] = Math.min(Math.min(d[i - 1][j], d[i][j - 1]) + 1,
+                        d[i - 1][j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1))
+                    d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+            }
+        return d[a.length()][b.length()];
+    }
+
+    @PluginMethod
+    public void showDashboard(PluginCall call) {
+        front();
+        done(call, true, "ERA dashboard brought to front");
+    }
+
+    // WhatsApp Updates tab; mine = true to My status bhi kholo
+    @PluginMethod
+    public void readStatus(PluginCall call) {
+        EraAccessibilityService service = EraAccessibilityService.instance;
+        String pkg = "business".equals(call.getString("app")) ? "com.whatsapp.w4b" : "com.whatsapp";
+        Intent i = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+        if (service == null || i == null) { done(call, false, "ERA Control is off or WhatsApp missing"); return; }
+        getContext().startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        Handler h = new Handler(Looper.getMainLooper());
+        Runnable read = () -> { String t = service.screenText(pkg); done(call, t != null, t != null ? t : "WhatsApp not visible"); };
+        h.postDelayed(() -> {
+            if (!service.tap("updates") && !service.tap("status")) { done(call, false, "Updates tab not found"); return; }
+            h.postDelayed(() -> {
+                if (Boolean.TRUE.equals(call.getBoolean("mine", false)) && service.tap("my status")) h.postDelayed(read, 2000);
+                else read.run();
+            }, 1500);
+        }, 2500);
+    }
+
     private void pickResult(PluginCall call, EraAccessibilityService service, String pkg, String name, Handler h) {
         java.util.List<android.view.accessibility.AccessibilityNodeInfo> found = service.results(pkg, name);
         String message = call.getString("message", "");
@@ -350,6 +432,10 @@ public class EraControlPlugin extends Plugin {
         }
         String chat = EraAccessibilityService.label(found.get(chosen));
         if (!service.press(found.get(chosen))) { done(call, false, "could not open the chat"); return; }
+        // jo user ne bola aur jo contact chuna, hamesha ke liye yaad
+        String heard = call.getString("heard", "");
+        if (heard.isEmpty() && call.getInt("pick", 0) > 0) heard = call.getString("name", "");
+        if (!heard.isEmpty()) names().edit().putString(EraAccessibilityService.plain(heard), chat).apply();
         if (message.isEmpty()) { done(call, true, "opened chat: " + chat); return; }
         h.postDelayed(() -> {
             // sahi chat khuli ho tabhi bhejo
