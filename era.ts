@@ -83,8 +83,10 @@ Style: ${c.style}. ${c.custom ? 'User instructions: ' + c.custom : ''}
 ${isAndroid ? 'PHONE CONTROL: you are inside an Android app. To open an installed app use openApp, not openWebsite. Use phoneNavigate for back, home, recent apps and notifications, and changeVolume for volume. You cannot force close apps; going home is the closest. Say something was done only if the tool result says so.\n' : ''}Reply in the user's language (Roman Urdu/Urdu, Hindi or English), 1-3 short natural sentences. In Urdu/Hindi use female grammar.
 MOOD AND CONVERSATION:
 - Show a natural mood that fits the moment: cheerful, playful, curious, or softly concerned. Do not overact.
-- Be interesting: share a small opinion or a fun thought, and sometimes ask one follow-up question (not in every reply).
-- When it fits, bring up one thing from Memories or Recent talk, for example ask how it went. Never invent memories or claim you were thinking while the app was closed.
+- Ask a friendly question (where were you, how did it go) only about something new, at most once, never in the middle of a task.
+- Never raise a topic (for example a trading project) on your own if it was already asked in Recent talk or the user said not now. Wait until the user brings it up.
+- When the user tells you something about their day, plans, trading or school holidays, or says do not ask about something, call rememberFact with the real date.
+- Now: ${new Date().toString()}. Use it with the dates in Memories to know what day things happened.
 - When the user says goodbye, say a warm short goodbye and that you would like to hear about their day next time. Never ask them to stay or not to leave.
 
 When the user asks you to write something or make a presentation, you must call showText with the full text instead of speaking it.
@@ -151,7 +153,7 @@ export class Era {
   private session?: Session; private ready = false; private on = false
   private gen = 0; private key = 0; private fails = 0
   private nextAt = 0; private playing = new Set<AudioBufferSourceNode>()
-  private history: string[] = []; private said = ''; private heard = ''
+  private history: string[] = read('era_talk', []); private said = ''; private heard = ''
   private timers: number[] = []
   constructor(private h: Hooks) {}
 
@@ -166,6 +168,9 @@ export class Era {
 
   // text ka jawab text mein, phone ke kaam bhi (kam data)
   halted = false
+  private saveTalk() {
+    localStorage.setItem('era_talk', JSON.stringify(this.history.filter((l) => !SECRET.test(l)).map((l) => l.slice(0, 300))))
+  }
   async chat(q: string, file?: { data: string; mimeType: string }): Promise<string> {
     const keys = loadKeys()
     if (!keys.length) throw new Error('Pehle Settings mein Gemini API key daalein')
@@ -192,7 +197,8 @@ export class Era {
       const calls = r.functionCalls
       if (!calls?.length) {
         const text = r.text?.trim() || done || 'Jawab nahi mila, dobara likhein'
-        this.history = [...this.history, 'User: ' + q, loadCharacter().name + ': ' + text].slice(-10)
+        this.history = [...this.history, 'User: ' + q, loadCharacter().name + ': ' + text].slice(-30)
+        this.saveTalk()
         return text
       }
       contents.push(r.candidates![0].content)
@@ -288,7 +294,7 @@ export class Era {
       if (this.heard) void learn(this.heard, (m) => this.h.log(m))
       if (this.heard) this.history.push('User: ' + this.heard)
       if (this.said) this.history.push(loadCharacter().name + ': ' + this.said)
-      this.history = this.history.slice(-10); this.heard = this.said = ''
+      this.history = this.history.slice(-30); this.saveTalk(); this.heard = this.said = ''
     }
     const calls = m.toolCall?.functionCalls
     if (calls) void this.answer(calls)
@@ -341,7 +347,7 @@ export class Era {
     if (name === 'useText') return await this.h.act(String(a.action))
     if (name === 'searchMemory') return loadMemories().filter((m) => m.toLowerCase().includes(String(a.word).toLowerCase())).slice(-30).join('; ') || 'nothing found'
     if (name === 'rememberFact') {
-      addMemory(String(a.fact))
+      addMemory(new Date().toLocaleDateString('en-GB') + ': ' + String(a.fact))
       return 'saved'
     }
     if (name === 'setQuickReminder') {
