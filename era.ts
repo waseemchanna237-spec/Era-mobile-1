@@ -151,6 +151,42 @@ export class Era {
     this.session.sendRealtimeInput({ text: 'I am showing you this picture. Understand the mood and moment and react warmly like a friend, in my language, in one to three sentences. Do not just list objects.' })
   }
 
+  // text ka jawab text mein, phone ke kaam bhi (kam data)
+  async chat(q: string, file?: { data: string; mimeType: string }): Promise<string> {
+    const keys = loadKeys()
+    if (!keys.length) throw new Error('Pehle Settings mein Gemini API key daalein')
+    const contents: any[] = [{ role: 'user', parts: [...(file ? [{ inlineData: file }] : []), { text: q }] }]
+    let k = 0, fails = 0, model = 'gemini-flash-lite-latest', done = ''
+    for (let step = 0; step < 8;) {
+      let r
+      try {
+        r = await new GoogleGenAI({ apiKey: keys[k % keys.length] }).models.generateContent({
+          model, contents,
+          config: { systemInstruction: persona(this.history) + '\nThis is a typed chat: reply in short text. A request to do something must be done with the tools, not just talked about.', tools, httpOptions: { timeout: 20000 } },
+        })
+      } catch {
+        if (++fails > keys.length) break
+        k++; model = 'gemini-flash-latest'
+        continue
+      }
+      step++
+      const calls = r.functionCalls
+      if (!calls?.length) {
+        const text = r.text?.trim() || done || 'Jawab nahi mila, dobara likhein'
+        this.history = [...this.history, 'User: ' + q, loadCharacter().name + ': ' + text].slice(-10)
+        return text
+      }
+      contents.push(r.candidates![0].content)
+      const parts = []
+      for (const c of calls) {
+        done = await this.run(c.name!, c.args ?? {}).catch((e) => 'error: ' + e.message)
+        parts.push({ functionResponse: { id: c.id, name: c.name, response: { result: done } } })
+      }
+      contents.push({ role: 'user', parts })
+    }
+    throw new Error(done ? 'Jawab adhoora raha. Aakhri nateeja: ' + done : 'Jawab nahi aaya. Internet, key ya quota check karein')
+  }
+
   async start() {
     if (this.on) return
     if (!loadKeys().length) throw new Error('Pehle Settings mein Gemini API key daalein')

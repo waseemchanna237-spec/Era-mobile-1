@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, compose, type Status } from './era'
+import { Era, loadKeys, loadCharacter, loadMemories, saveMemories, addMemory, type Status } from './era'
 import avatar from './era-face.jpg'
 import hero from './era-hero2.jpg'
 import { EraControl, isAndroid } from './control'
@@ -144,7 +144,7 @@ export default function App() {
   }
   const reply = async (q: string) => {
     setWriting(true)
-    try { add({ text: await compose(q, 'chat', fileRef.current) }) } catch (err) { setReminder(err instanceof Error ? err.message : 'Error') }
+    try { add({ text: await era.chat(q, fileRef.current) }) } catch (err) { setReminder(err instanceof Error ? err.message : 'Error') }
     setWriting(false)
   }
   const send = () => {
