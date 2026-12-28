@@ -72,5 +72,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk ERA.apk
-          gh release create "v$GITHUB_RUN_NUMBER" ERA.apk --title "ERA $GITHUB_RUN_NUMBER" --notes "Direct APK"
+          cp android/app/build/outputs/apk/debug/app-debug.apk Era.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" Era.apk --title "ERA build $GITHUB_RUN_NUMBER" --notes "APK" --latest
