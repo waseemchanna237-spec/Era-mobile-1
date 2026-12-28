@@ -149,6 +149,7 @@ export default function App() {
   }
   const send = () => {
     const q = topic.trim()
+    if (/^(era )?(ruko|stop|band karo)$/i.test(q)) { era.halted = true; setTopic(''); return }
     if (!q || writing) return
     setTopic(''); add({ me: true, text: q }); void reply(q)
   }

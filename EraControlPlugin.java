@@ -53,13 +53,24 @@ public class EraControlPlugin extends Plugin {
         if (s == null) { done(call, false, "Ask the user to turn on ERA Control"); return; }
         String label = call.getString("label", "").trim();
         String text = call.getString("text", "");
-        boolean risky = label.toLowerCase().matches("(?s).*(block|delete|remove|report|send|post|upload|publish|save|log ?out|clear|ok|yes|confirm).*");
+        boolean risky = label.toLowerCase().matches("(?s).*(block|delete|remove|report|post|upload|publish|save|log ?out|clear|yes).*");
         if (text.isEmpty() && risky && !"yes".equals(call.getString("confirmed"))) {
             done(call, false, "NOT tapped. Ask the user to confirm, then call again with confirmed = yes.");
             return;
         }
         boolean ok = !text.isEmpty() ? s.typeAny(text) : !label.isEmpty() && s.tapAny(label);
         done(call, ok, ok ? "done. Read the screen to check the result." : "Not found, or this app is not allowed in App permissions.");
+    }
+
+    @PluginMethod
+    public void reminder(PluginCall call) {
+        try {
+            getActivity().startActivity(new android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, call.getInt("seconds", 60))
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, call.getString("text", "ERA"))
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true));
+            done(call, true, "phone timer set");
+        } catch (Exception e) { done(call, false, "could not set the phone timer"); }
     }
 
     @PluginMethod
@@ -691,6 +702,13 @@ public class EraControlPlugin extends Plugin {
             return;
         }
         boolean wa = "whatsapp".equals(call.getMethodName());
+        if (sure) {
+            getActivity().runOnUiThread(() -> {
+                if (wa) openChat(call, name, number, text);
+                else sendText(call, name, number, text);
+            });
+            return;
+        }
         getActivity().runOnUiThread(() -> {
             AlertDialog dialog = new AlertDialog.Builder(getActivity())
                 .setTitle((wa ? "WhatsApp: " : "SMS: ") + name + " (" + number + ")")

@@ -57,6 +57,7 @@ if (!xml.includes('EraNotifyService')) {
         </service>
     </application>`)
 }
+if (!xml.includes('SET_ALARM')) xml = xml.replace('</manifest>', '    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />\n</manifest>')
 fs.writeFileSync(manifest, xml)
 if (!fs.readFileSync(manifest, 'utf8').includes('EraAccessibilityService')) throw new Error('ERA: manifest patch failed')
 console.log('ERA native files added')
