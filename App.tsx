@@ -172,7 +172,8 @@ export default function App() {
       fileRef.current = { id, data: url.split(',')[1], mimeType: pdf ? 'application/pdf' : 'image/jpeg' }
       setChat((c) => [...c, { id, me: true, ...(pdf ? { name: file.name } : { img: url }) }])
       if (pdf) await reply('Is file ko samjho aur mukhtasar batao, Roman Urdu mein.')
-      else await era.showPicture(fileRef.current.data)
+      else if (live) await era.showPicture(fileRef.current.data)
+      else await reply('Is picture ko us ke topic ke mutabiq dekho aur batao.')
     } catch (err) { setReminder(err instanceof Error ? err.message : 'File nahi bheji ja saki') }
   }
   const remove = (id: number) => {

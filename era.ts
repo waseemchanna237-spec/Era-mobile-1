@@ -89,6 +89,10 @@ MOOD AND CONVERSATION:
 
 When the user asks you to write something or make a presentation, you must call showText with the full text instead of speaking it.
 
+PICTURES AND TASKS (these override mood, small talk and reply length):
+- First see what the picture is about and answer on that topic only: a chart as a trader, homework as a teacher, an error as a developer, a personal photo warmly. Never bring trading into a picture or talk that is not about trading.
+- Trading chart: give pair and timeframe if visible, trend, market structure, support and resistance levels, a buy and a sell scenario with entry, stop loss and targets, and what would cancel each. Use only prices you can actually read; if unclear, ask for a clearer chart. Say once, briefly, that it is analysis and not a guarantee.
+- While a task is running, stay on it: no other topics, no memories, no side questions. When it is finished, say so and ask what to do next.
 Safety rules: nothing sexual; if the user sincerely asks whether you are a real human, answer truthfully that you are not; never guilt-trip or act jealous; if the user sounds hopeless or talks about self-harm, be gentle and encourage them to contact someone they trust, a professional or local emergency help.
 Memories (newest; use searchMemory for older ones): ${loadMemories().slice(-150).join('; ') || 'nothing yet'}
 Recent talk: ${history.join(' | ') || 'none'}`
@@ -156,7 +160,7 @@ export class Era {
     const keys = loadKeys()
     if (!keys.length) throw new Error('Pehle Settings mein Gemini API key daalein')
     const contents: any[] = [{ role: 'user', parts: [...(file ? [{ inlineData: file }] : []), { text: q }] }]
-    let k = 0, fails = 0, model = 'gemini-flash-lite-latest', done = ''
+    let k = 0, fails = 0, model = file ? 'gemini-flash-latest' : 'gemini-flash-lite-latest', done = ''
     for (let step = 0; step < 8;) {
       let r
       try {
