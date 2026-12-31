@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality, Type, type Session, type LiveServerMessage } from '@google/genai'
+import { GoogleGenAI, Modality, Type, StartSensitivity, type Session, type LiveServerMessage } from '@google/genai'
 
 import { EraControl, isAndroid } from './control'
 
@@ -99,6 +99,7 @@ PICTURES AND TASKS (these override mood, small talk and reply length):
 - Do not ask before sending a message. Still ask before block, delete or post.
 - After any phone action call readScreen and report honestly: done, or where it got stuck. Never claim success you did not see.
 - To look at an app use readScreen (text only). Do not start screen share for this.
+- Be honest: never say you can do, learned, fixed or completed something unless a tool result in this chat confirms it. If you have no tool for it or it failed, say so plainly. You cannot change your own code or learn new features by yourself. You cannot read old WhatsApp chats in the background; new messages are only spoken aloud by the phone notification service when it is allowed.
 - "Ruko" or "stop" means do nothing more and say you stopped.
 - First see what the picture is about and answer on that topic only: a chart as a trader, homework as a teacher, an error as a developer, a personal photo warmly. Never bring trading into a picture or talk that is not about trading.
 - Trading chart: give pair and timeframe if visible, trend, market structure, support and resistance levels, a buy and a sell scenario with entry, stop loss and targets, and what would cancel each. Use only prices you can actually read; if unclear, ask for a clearer chart. Say once, briefly, that it is analysis and not a guarantee.
@@ -155,6 +156,8 @@ export class Era {
   private nextAt = 0; private playing = new Set<AudioBufferSourceNode>()
   private history: string[] = read('era_talk', []); private said = ''; private heard = ''
   private timers: number[] = []
+  private tapped = 0 // aakhri dafa user ne khud kab chhua (tap, unmute, type)
+  private handle?: string // toota session wahin se jorne ke liye
   constructor(private h: Hooks) {}
 
   // picture ERA ko dikhana: wo dekh kar, mehsoos karke baat karegi
@@ -177,6 +180,7 @@ export class Era {
     const contents: any[] = [{ role: 'user', parts: [...(file ? [{ inlineData: file }] : []), { text: q }] }]
     let k = 0, fails = 0, model = file ? 'gemini-flash-latest' : 'gemini-flash-lite-latest', done = ''
     this.halted = false
+    this.tapped = Date.now()
     for (let step = 0; step < 8;) {
       let r
       try {
@@ -214,6 +218,7 @@ export class Era {
   }
 
   async start() {
+    this.tapped = Date.now()
     if (this.on) return
     if (!loadKeys().length) throw new Error('Pehle Settings mein Gemini API key daalein')
     this.on = true
@@ -254,6 +259,9 @@ export class Era {
           systemInstruction: persona(this.history), tools,
           inputAudioTranscription: {}, outputAudioTranscription: {},
           contextWindowCompression: { slidingWindow: {} },
+          sessionResumption: { handle: this.handle },
+          // shor ko awaaz na samjhe, warna ERA beech mein chup ho jati hai
+          realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW, silenceDurationMs: 800 } },
         },
         callbacks: {
           onmessage: (m) => {
@@ -263,6 +271,10 @@ export class Era {
               this.h.latency(Math.round(performance.now() - t0))
               this.h.status('LISTENING'); this.h.log(`[NET] ${loadCharacter().name} online`)
             }
+            const u = m.sessionResumptionUpdate
+            if (u?.resumable && u.newHandle) this.handle = u.newHandle
+            // server band karne wala hai: usi key par foran dobara jorein
+            if (m.goAway) { this.gen++; this.ready = false; this.session?.close(); void this.connect(); return }
             this.receive(m)
           },
           onerror: () => this.h.log('[ERR] Socket error'),
@@ -276,6 +288,7 @@ export class Era {
   private dropped(gen: number, reason: string) {
     if (gen !== this.gen || !this.on) return
     this.gen++; this.ready = false; this.flush()
+    this.handle = undefined
     const n = loadKeys().length
     this.h.log(`[ERR] ${reason?.slice(0, 90) || 'Connection closed'}`)
     if (++this.fails > n * 2) { this.h.log('[SYS] Sab keys fail. Internet, key ya quota check karein'); this.stop(); return }
@@ -321,6 +334,10 @@ export class Era {
 
   private async run(name: string, a: any): Promise<string> {
     this.h.log(`[TOOL] Executing ${name}`)
+    // apne aap typing band: likhne/bhejne ke kaam sirf user ke tap ke 3 minute tak
+    const writes = ['sendSms', 'sendWhatsApp', 'sendHere', 'askAI'].includes(name)
+      || (name === 'screenAction' && !!a?.text) || (name === 'whatsappSearch' && !!a?.message)
+    if (writes && Date.now() - this.tapped > 180000) return 'NOT done, nothing typed or sent. For safety ask the user to tap the mic bubble (or mute and unmute), then say it again.'
     if (name !== 'showHistory') try {
       const line = new Date().toLocaleString() + ' | ' + name + ' | ' + String(a?.name ?? a?.to ?? a?.label ?? '')
       localStorage.setItem('era_history', [line, ...(localStorage.getItem('era_history') || '').split('\n')].slice(0, 40).join('\n'))
@@ -367,6 +384,7 @@ export class Era {
   private play(b64: string) {
     const ctx = this.outCtx
     if (!ctx) return
+    if (ctx.state !== 'running') void ctx.resume() // background mein audio so jata hai
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
     const pcm = new Int16Array(bytes.buffer)
     const buf = ctx.createBuffer(1, pcm.length, 24000)
@@ -385,11 +403,13 @@ export class Era {
   }
 
   mute(m: boolean) {
+    if (!m) this.tapped = Date.now()
     this.stream?.getTracks().forEach((t) => (t.enabled = !m))
     this.h.log(m ? '[AUDIO] Mic muted' : '[AUDIO] Mic live')
   }
 
   stop() {
+    this.handle = undefined
     this.on = false; this.gen++; this.ready = false; this.fails = 0
     this.flush(); this.session?.close(); this.session = undefined
     this.stream?.getTracks().forEach((t) => t.stop())
