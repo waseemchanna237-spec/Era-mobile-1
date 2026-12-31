@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import './style.css'
+import Account from './Account'
 
 const root = document.getElementById('root')!
 // khaali screen ki jagah asli error dikhao (data delete nahi hota)
@@ -11,4 +12,4 @@ const show = (e: unknown) => {
 }
 addEventListener('error', (e) => show(e.error || e.message))
 addEventListener('unhandledrejection', (e) => console.warn(e.reason))
-import('./App').then(({ default: App }) => createRoot(root).render(<App />)).catch(show)
+import('./App').then(({ default: App }) => createRoot(root).render(<Account><App /></Account>)).catch(show)
