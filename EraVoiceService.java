@@ -27,6 +27,7 @@ public class EraVoiceService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && "STOP".equals(intent.getAction())) {
+            EraTts.stop();
             emit("stop");
             stopSelf();
             return START_NOT_STICKY;
@@ -55,8 +56,9 @@ public class EraVoiceService extends Service {
         }
         if (lock == null) {
             lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "era:voice");
-            lock.acquire(60 * 60 * 1000L);
+            lock.setReferenceCounted(false);
         }
+        lock.acquire(60 * 60 * 1000L); // har start par taaza
         instance = this;
         draw();
         return START_NOT_STICKY;
@@ -122,7 +124,7 @@ public class EraVoiceService extends Service {
                     if (e.getEventTime() - e.getDownTime() > 600) {
                         startActivity(getPackageManager().getLaunchIntentForPackage(getPackageName())
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } else emit("tap");
+                    } else { EraTts.stop(); emit("tap"); }
                 }
                 return true;
             }

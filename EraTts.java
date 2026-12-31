@@ -24,6 +24,11 @@ final class EraTts {
     });
   }
 
+  static synchronized void stop() {
+    waiting.clear();
+    if (tts != null) tts.stop();
+  }
+
   private static void say(String text) {
     tts.speak(text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString());
   }
