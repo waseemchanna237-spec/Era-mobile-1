@@ -17,7 +17,7 @@ function logout() {
   location.reload()
 }
 
-const box = { minHeight: '100%', display: 'flex', flexDirection: 'column', gap: 12, justifyContent: 'center', padding: 24, background: '#0b0b14', color: '#fff' } as const
+const box = { position: 'fixed', inset: 0, zIndex: 9999, overflowY: 'auto', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12, justifyContent: 'safe center', padding: 24, background: '#0b0b14', color: '#fff' } as const
 const field = { padding: 14, borderRadius: 10, border: '1px solid #444', background: '#171724', color: '#fff', fontSize: 16 } as const
 const btn = { ...field, background: '#7c4dff', border: 'none' } as const
 
@@ -25,9 +25,12 @@ function Login({ done }: { done: () => void }) {
   const [mail, setMail] = useState('')
   const [pass, setPass] = useState('')
   const [err, setErr] = useState('')
+  const [again, setAgain] = useState('')
+  const [isNew, setNew] = useState(false)
   const go = async (create: boolean) => {
     const id = mail.trim().toLowerCase()
     if (!/^\S+@\S+\.\S+$/.test(id) || pass.length < 6) return setErr('Sahi email aur kam az kam 6 harf ka password likhein')
+    if (create && pass !== again) return setErr('Dono password ek jaise nahi hain')
     const all = get('era_accounts', {})
     const h = await hash(id + ':' + pass)
     if (create && all[id]) return setErr('Yeh account pehle se hai, Login dabayein')
@@ -43,13 +46,14 @@ function Login({ done }: { done: () => void }) {
   }
   return (
     <div style={box}>
-      <h2>ERA account</h2>
+      <h2>{isNew ? 'Naya account' : 'ERA login'}</h2>
       <input style={field} type="email" placeholder="Gmail ID" value={mail} onChange={(e) => setMail(e.target.value)} />
-      <input style={field} type="password" placeholder="ERA ke liye naya password" value={pass} onChange={(e) => setPass(e.target.value)} />
+      <input style={field} type="password" placeholder={isNew ? 'ERA ke liye naya password' : 'ERA password'} value={pass} onChange={(e) => setPass(e.target.value)} />
+      {isNew && <input style={field} type="password" placeholder="Password dobara likhein" value={again} onChange={(e) => setAgain(e.target.value)} />}
       <small>Gmail ka asli password na daalein.</small>
       {err && <small style={{ color: '#ff8a95' }}>{err}</small>}
-      <button style={btn} onClick={() => go(false)}>Login</button>
-      <button style={field} onClick={() => go(true)}>Naya account banayein</button>
+      <button style={btn} onClick={() => go(isNew)}>{isNew ? 'Account banayein' : 'Login'}</button>
+      <button style={field} onClick={() => { setNew(!isNew); setErr('') }}>{isNew ? 'Pehle se account hai? Login' : 'Naya account banayein'}</button>
     </div>
   )
 }
