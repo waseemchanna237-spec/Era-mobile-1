@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { eraPic, eraVoices } from './meet'
 
 // account sirf isi phone par: logout par data vault mein, login par wapas
 const get = (k: string, d: any = null) => { try { return JSON.parse(localStorage.getItem(k)!) ?? d } catch { return d } }
@@ -17,9 +18,10 @@ function logout() {
   location.reload()
 }
 
-const box = { position: 'fixed', inset: 0, zIndex: 9999, overflowY: 'auto', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12, justifyContent: 'safe center', padding: 24, background: '#0b0b14', color: '#fff' } as const
-const field = { padding: 14, borderRadius: 10, border: '1px solid #444', background: '#171724', color: '#fff', fontSize: 16 } as const
-const btn = { ...field, background: '#7c4dff', border: 'none' } as const
+const box = { position: 'fixed', inset: 0, zIndex: 9999, overflowY: 'auto', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 12, justifyContent: 'safe center', padding: 24, background: '#04160c', color: '#fff' } as const
+const field = { padding: 14, borderRadius: 10, border: '1px solid #22e06b66', background: '#0a2416', color: '#fff', fontSize: 16 } as const
+const btn = { ...field, background: 'transparent', border: '2px solid #22e06b', boxShadow: '0 0 12px #22e06b, inset 0 0 8px #22e06b55' } as const
+const pic = <img src={eraPic} style={{ width: 170, alignSelf: 'center', borderRadius: 20, boxShadow: '0 0 20px #22e06b' }} />
 
 function Login({ done }: { done: () => void }) {
   const [mail, setMail] = useState('')
@@ -46,6 +48,7 @@ function Login({ done }: { done: () => void }) {
   }
   return (
     <div style={box}>
+      {pic}
       <h2>{isNew ? 'Naya account' : 'ERA login'}</h2>
       <input style={field} type="email" placeholder="Gmail ID" value={mail} onChange={(e) => setMail(e.target.value)} />
       <input style={field} type="password" placeholder={isNew ? 'ERA ke liye naya password' : 'ERA password'} value={pass} onChange={(e) => setPass(e.target.value)} />
@@ -53,7 +56,7 @@ function Login({ done }: { done: () => void }) {
       <small>Gmail ka asli password na daalein.</small>
       {err && <small style={{ color: '#ff8a95' }}>{err}</small>}
       <button style={btn} onClick={() => go(isNew)}>{isNew ? 'Account banayein' : 'Login'}</button>
-      <button style={field} onClick={() => { setNew(!isNew); setErr('') }}>{isNew ? 'Pehle se account hai? Login' : 'Naya account banayein'}</button>
+      <button style={btn} onClick={() => { setNew(!isNew); setErr('') }}>{isNew ? 'Pehle se account hai? Login' : 'Naya account banayein'}</button>
     </div>
   )
 }
@@ -66,6 +69,11 @@ function Meeting({ done }: { done: () => void }) {
   const [type, setType] = useState('')
   const [photo, setPhoto] = useState('')
   const next = () => setStep(step + 1)
+  useEffect(() => {
+    const a = new Audio(eraVoices[step])
+    a.play().catch(() => {})
+    return () => a.pause()
+  }, [step])
   const pick = (file?: File) => {
     if (!file) return
     const img = new Image()
@@ -88,6 +96,7 @@ function Meeting({ done }: { done: () => void }) {
   }
   return (
     <div style={box}>
+      {pic}
       {step === 0 && <>
         <h2>Assalam o alaikum! Yeh hamari pehli mulaqat hai. Aap ka naam kya hai?</h2>
         <input style={field} value={me} onChange={(e) => setMe(e.target.value)} />
@@ -100,7 +109,7 @@ function Meeting({ done }: { done: () => void }) {
       </>}
       {step === 2 && <>
         <h2>Aap ko kaisa dost chahiye?</h2>
-        {['Hansmukh', 'Sanjeeda', 'Madadgar', 'Ustaad'].map((t) => <button key={t} style={field} onClick={() => { setType(t); next() }}>{t}</button>)}
+        {['Hansmukh', 'Sanjeeda', 'Madadgar', 'Ustaad'].map((t) => <button key={t} style={btn} onClick={() => { setType(t); next() }}>{t}</button>)}
       </>}
       {step === 3 && <>
         <h2>Chahein to apni ek tasveer dein.</h2>
